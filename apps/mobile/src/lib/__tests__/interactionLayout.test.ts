@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { leaderIndex, ratedCount, ratingLayout, ratingTone, starFills, voteChromeHeight, voteTileSize } from '../interactionLayout';
+import {
+  leaderIndex,
+  ratedCount,
+  ratingLayout,
+  ratingTone,
+  SPONSOR_ROW_HEIGHT,
+  starFills,
+  voteChromeHeight,
+  voteTileSize,
+} from '../interactionLayout';
 
 describe('voteTileSize', () => {
   it('makes two tall tiles in one row for two candidates', () => {
@@ -24,6 +33,14 @@ describe('voteTileSize', () => {
 
   it('uses the width it has on a wide phone', () => {
     expect(voteTileSize(412, 820, 3, 1).width).toBe(Math.floor((412 - 36 - 10) / 2));
+  });
+
+  it('leaves room for the "Sponsored by" row on a sponsored card', () => {
+    const plain = voteTileSize(360, 640, 4, 1);
+    const sponsored = voteTileSize(360, 640, 4, 1, 18, 10, true);
+    expect(sponsored.height).toBeLessThan(plain.height);
+    expect(voteChromeHeight(1, true) - voteChromeHeight(1)).toBe(SPONSOR_ROW_HEIGHT);
+    expect(sponsored.height * 2 + 10 + voteChromeHeight(1, true)).toBeLessThanOrEqual(640);
   });
 });
 

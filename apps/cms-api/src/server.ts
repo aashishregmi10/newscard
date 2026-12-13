@@ -35,12 +35,14 @@ import { shortLeadRoutes } from './routes/shortLeads.routes.js';
 import { sourceRoutes } from './routes/sources.routes.js';
 import { adRoutes } from './routes/ads.routes.js';
 import { interactionRoutes } from './routes/interactions.routes.js';
+import { readerRoutes } from './routes/readers.routes.js';
 import { createLogger, drainHttpServer } from '@saar/shared';
 import { startDeferredSweep, startIngestion, startReceiptReconciliation } from '@saar/worker';
 import { ensureSessionIndexes } from './auth/session.js';
 import { loadCmsEnv } from './config/index.js';
 import { summariserConfigured } from '@saar/summarise';
 import { sweepInterruptedSummaryDrafts } from './services/summaryDraft.service.js';
+import { sweepInterruptedTranslationDrafts } from './services/translationDraft.service.js';
 
 /**
  * The allowed origin is passed in rather than read from the environment here,
@@ -93,6 +95,7 @@ export function createCmsApp(ORIGIN = 'http://localhost:5173') {
   app.use('/api', sourceRoutes);
   app.use('/api', adRoutes);
   app.use('/api', interactionRoutes);
+  app.use('/api', readerRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
@@ -140,6 +143,8 @@ async function main(): Promise<void> {
      Marked failed so the composer offers Regenerate instead of waiting. */
   const interrupted = await sweepInterruptedSummaryDrafts();
   if (interrupted > 0) log.info('summary drafts interrupted by restart', { count: interrupted });
+  const interruptedEn = await sweepInterruptedTranslationDrafts();
+  if (interruptedEn > 0) log.info('English drafts interrupted by restart', { count: interruptedEn });
   if (!summariserConfigured()) {
     log.warn('no AI summariser configured — drafts will be key sentences', {
       fix: 'set GEMINI_API_KEY in .env (free from aistudio.google.com)',

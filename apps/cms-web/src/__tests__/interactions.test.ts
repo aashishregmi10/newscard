@@ -53,6 +53,11 @@ const CASES: Array<[string, server.InteractionShape]> = [
   ['a detail too long', { ...base, options: [base.options[0]!, { ...base.options[1]!, detail: 'x'.repeat(61) }] }],
   ['no closing date', { ...base, closesAt: null }],
   ['closing before opening', { ...base, opensAt: '2026-12-02T00:00:00Z' }],
+  ['a sponsor with a link', { ...base, sponsor: { name: 'नमुना प्रायोजक', url: 'https://example.com' } }],
+  ['a sponsor without a name', { ...base, sponsor: { name: ' ', url: null } }],
+  ['a sponsor name too long', { ...base, sponsor: { name: 'x'.repeat(41), url: null } }],
+  ['a sponsor name that repeats the label', { ...base, sponsor: { name: 'Sponsored by Sample Co', url: null } }],
+  ['a sponsor link that is not https', { ...base, sponsor: { name: 'Sample Sponsor', url: 'http://example.com' } }],
   [
     'a rating with seven options',
     {

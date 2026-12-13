@@ -69,6 +69,18 @@ export const articleValidator: MongoValidator = {
           licence: { enum: ['publisher_licensed', 'agency', 'cc_by', 'own'] },
         },
       },
+      // The English version of a Nepali story. Only `approved` reaches readers,
+      // so an unknown status must not be storable.
+      translation: {
+        bsonType: ['object', 'null'],
+        required: ['language', 'headline', 'summary', 'status'],
+        properties: {
+          language: { enum: ['en'] },
+          headline: { bsonType: 'string', maxLength: 90 },
+          summary: { bsonType: 'string', maxLength: 1200 },
+          status: { enum: ['draft', 'approved'] },
+        },
+      },
     },
   },
 };

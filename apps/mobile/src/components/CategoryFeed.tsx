@@ -40,6 +40,8 @@ import {
   setAdDeviceId,
 } from '../lib/adTracker';
 import { onFeedTabPress } from '../lib/feedTabSignal';
+import { withoutAnswered } from '../lib/answeredInteractions';
+import { useReader } from '../state/ReaderContext';
 import { noteRead, flushEvents, setTelemetryDeviceId } from '../lib/telemetry';
 import type { Theme } from '../theme/tokens';
 import { textSize } from '../theme/tokens';
@@ -121,18 +123,32 @@ function CategoryFeedInner({
     languages,
     category,
   );
+  const { answered } = useReader();
+
+  /**
+   * The card resting on screen, from where the last scroll stopped, and the
+   * list it was read from. An Interaction the reader has answered leaves the
+   * feed only AFTER this card (withoutAnswered): the one just answered stays,
+   * its results showing. Read off the scroll position rather than from
+   * viewability, which reports a card only after it has been on screen for
+   * 800 ms — a quick vote would beat it, and the card would vanish mid-tap.
+   */
+  const currentId = useRef<string | null>(null);
+  const shown = useRef<FeedEntry[] | null>(null);
 
   // Mute filters are editorial — an ad has neither a category the reader chose
   // to mute nor a publisher they distrust, so it passes through unexamined.
   //
+  // Then the Interactions this reader has already answered, among the cards
+  // ahead of them (see currentId above).
+  //
   // Memoised because a new array identity on every render makes FlatList
   // rebuild its cells, and this component re-renders on every horizontal swipe.
-  const cards: FeedEntry[] | null = useMemo(
-    () =>
-      raw?.filter((c) => !isStory(c) || !filters.isMuted(c.category.slug, c.source.name, category)) ??
-      null,
-    [raw, filters, category],
-  );
+  const cards: FeedEntry[] | null = useMemo(() => {
+    const kept = raw?.filter((c) => !isStory(c) || !filters.isMuted(c.category.slug, c.source.name, category));
+    return kept === undefined ? null : withoutAnswered(kept, answered, currentId.current);
+  }, [raw, filters, category, answered]);
+  shown.current = cards;
 
   useEffect(() => {
     setAdDeviceId(device.deviceId);
@@ -224,9 +240,15 @@ function CategoryFeedInner({
   );
 
   /** Cheap because it fires only when a scroll comes to rest, never per frame. */
-  const onScrollSettled = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    atTop.current = e.nativeEvent.contentOffset.y <= 8;
-  }, []);
+  const onScrollSettled = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = e.nativeEvent.contentOffset.y;
+      atTop.current = y <= 8;
+      /* Every card is one page tall. */
+      currentId.current = shown.current?.[Math.round(y / height)]?.id ?? null;
+    },
+    [height],
+  );
 
   const keyExtractor = useCallback((e: FeedEntry) => e.id, []);
   const onEndReached = useCallback(() => void loadMore(), [loadMore]);

@@ -63,6 +63,50 @@ export const SummaryDraft = z.object({
 });
 export type SummaryDraft = z.infer<typeof SummaryDraft>;
 
+/**
+ * The English version of a Nepali story (since 1 Nov 2026).
+ *
+ * On the same story rather than a second one: the publisher URL is unique, so a
+ * second record is refused, and one record keeps a reader's saved stories, the
+ * phone's cache and withdrawal checks working by the one id.
+ *
+ * The AI drafts it from the EDITOR'S Nepali headline and summary — never the
+ * publisher's text — and an editor approves it. Only `status: 'approved'` reaches
+ * English readers; until then the story is Nepali-only, as before.
+ */
+export const TranslationStatusEnum = z.enum(['draft', 'approved']);
+
+export const TranslationDraft = z.object({
+  status: SummaryDraftStatusEnum,
+  headline: z.string().max(90).nullable(),
+  summary: z.string().max(1200).nullable(),
+  model: z.string().nullable(),
+  error: z.string().max(300).nullable(),
+  /** Fingerprint of the Nepali it was made from. */
+  fromHash: z.string().max(64).nullable().optional(),
+  requestedAt: z.date(),
+  finishedAt: z.date().nullable(),
+});
+export type TranslationDraft = z.infer<typeof TranslationDraft>;
+
+export const ArticleTranslation = z.object({
+  language: z.literal('en'),
+  headline: z.string().max(90),
+  summary: z.string().max(1200),
+  summaryWordCount: z.number().int().nonnegative(),
+  summaryCharCount: z.number().int().nonnegative(),
+  status: TranslationStatusEnum,
+  approvedBy: ObjectIdString.nullable(),
+  approvedAt: z.date().nullable(),
+  draftSource: DraftSourceEnum,
+  /** Fingerprint of the Nepali headline and summary this version was made from:
+   *  when the Nepali changes, the editor is told the English may now be wrong. */
+  fromHash: z.string().max(64).nullable(),
+  /** INTERNAL ONLY: what the AI offered, kept beside what the editor has. */
+  draft: TranslationDraft.nullable(),
+});
+export type ArticleTranslation = z.infer<typeof ArticleTranslation>;
+
 export const Article = z.object({
   // --- identity and state (Ch. 3.2.1) ---
   slug: Slug,
@@ -140,6 +184,9 @@ export const Article = z.object({
   /** INTERNAL ONLY, like editorialNotes. See SummaryDraft above. */
   summaryDraft: SummaryDraft.nullable().optional(),
 
+  /** The English version of a Nepali story. See ArticleTranslation above. */
+  translation: ArticleTranslation.nullable().optional(),
+
   // --- denormalised for the feed (Ch. 3.2.5) ---
   sourceName: z.string().min(1),
   sourceLogoUrl: z.string().url().nullable().optional(),
@@ -205,6 +252,12 @@ export const ArticleCardDto = z.object({
       }),
     })
     .nullable(),
+  /**
+   * 'ne' when this card is the editor-approved English version of a Nepali
+   * story (`language` is then 'en'); null for a story in its own language.
+   * Optional on the wire so an app keeps reading a server from before.
+   */
+  translatedFrom: LanguageEnum.nullable().optional(),
 });
 export type ArticleCardDto = z.infer<typeof ArticleCardDto>;
 

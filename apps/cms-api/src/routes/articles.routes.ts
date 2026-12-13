@@ -16,6 +16,11 @@ import { transitionArticle } from '../services/transition.service.js';
 import { publishArticle, retractArticle } from '../services/publish.service.js';
 import { writeAudit } from '../audit/writeAudit.js';
 import { requestSummaryDraft } from '../services/summaryDraft.service.js';
+import {
+  emptyTranslation,
+  nepaliFingerprint,
+  requestTranslationDraft,
+} from '../services/translationDraft.service.js';
 import { importPublisherPhoto, leadMaterial } from '../services/leadImport.service.js';
 
 export const articleRoutes = Router();
@@ -41,6 +46,84 @@ function summaryDraftOut(d: StoredSummaryDraft | null) {
     error: d.error,
     requestedAt: d.requestedAt.toISOString(),
     finishedAt: d.finishedAt?.toISOString() ?? null,
+  };
+}
+
+/** The English version as stored. See ArticleTranslation in @saar/schemas. */
+interface StoredTranslationDraft {
+  status: 'pending' | 'ready' | 'failed';
+  headline: string | null;
+  summary: string | null;
+  model: string | null;
+  error: string | null;
+  /** Fingerprint of the Nepali it was made from. */
+  fromHash?: string | null;
+  requestedAt: Date;
+  finishedAt: Date | null;
+}
+
+interface StoredTranslation {
+  language: 'en';
+  headline: string;
+  summary: string;
+  summaryWordCount: number;
+  summaryCharCount: number;
+  status: 'draft' | 'approved';
+  approvedBy: ObjectId | null;
+  approvedAt: Date | null;
+  draftSource: 'human' | 'llm_assisted';
+  fromHash: string | null;
+  draft: StoredTranslationDraft | null;
+}
+
+function storedTranslation(d: object): StoredTranslation | null {
+  return (d as { translation?: StoredTranslation | null }).translation ?? null;
+}
+
+function translationDraftOut(d: StoredTranslationDraft | null) {
+  if (d === null) return null;
+  return {
+    status: d.status,
+    headline: d.headline,
+    summary: d.summary,
+    model: d.model,
+    error: d.error,
+    requestedAt: d.requestedAt.toISOString(),
+    finishedAt: d.finishedAt?.toISOString() ?? null,
+  };
+}
+
+/**
+ * Where a story's English version stands, for the lists: null for an English
+ * story (there is nothing to translate), 'none' when nothing is written yet.
+ */
+function englishState(d: { language: string; translation?: unknown }): 'approved' | 'draft' | 'none' | null {
+  if (d.language !== 'ne') return null;
+  const t = storedTranslation(d);
+  if (t === null) return 'none';
+  if (t.status === 'approved') return 'approved';
+  return t.headline.trim() === '' && t.summary.trim() === '' ? 'none' : 'draft';
+}
+
+/**
+ * Approved English goes back to unapproved when the Nepali it was checked
+ * against changes. A correction exists because something was wrong, and the
+ * English very likely carries the same mistake; on a live story this takes the
+ * English out of English readers' feeds until an editor checks it again.
+ */
+function englishResetFor(
+  existing: { headline: string; summary: string; translation?: unknown },
+  next: { headline?: string | undefined; summary?: string | undefined },
+): Record<string, unknown> {
+  if (storedTranslation(existing)?.status !== 'approved') return {};
+  const changed =
+    (next.headline !== undefined && next.headline !== existing.headline) ||
+    (next.summary !== undefined && next.summary !== existing.summary);
+  if (!changed) return {};
+  return {
+    'translation.status': 'draft',
+    'translation.approvedBy': null,
+    'translation.approvedAt': null,
   };
 }
 
@@ -90,6 +173,7 @@ articleRoutes.get(
         possibleLanguageMismatch: d.possibleLanguageMismatch,
         clusterId: d.clusterId?.toString() ?? null,
         authoredBy: d.authoredBy.toString(),
+        english: englishState(d),
       })),
     });
   }),
@@ -158,6 +242,7 @@ articleRoutes.get(
         lastEditedAt: d.lastEditedAt?.toISOString() ?? null,
         lastEditReason: d.lastEditReason ?? null,
         hasImage: d.image !== null && d.image !== undefined,
+        english: englishState(d),
       })),
     });
   }),
@@ -242,6 +327,22 @@ articleRoutes.get(
         lastEditReason: d.lastEditReason ?? null,
         authoredBy: d.authoredBy.toString(),
         measured: measureSummary(d.summary, limits.limitType as LimitType, d.language),
+        /* The English version, for a Nepali story. `stale` when the Nepali has
+           changed since the English was drafted or approved. */
+        translation: (() => {
+          const t = storedTranslation(d);
+          if (d.language !== 'ne' || t === null) return null;
+          return {
+            headline: t.headline,
+            summary: t.summary,
+            status: t.status,
+            approvedAt: t.approvedAt?.toISOString() ?? null,
+            draftSource: t.draftSource,
+            stale: t.fromHash !== null && t.fromHash !== nepaliFingerprint(d.headline, d.summary),
+            measured: measureSummary(t.summary, limits.limitType as LimitType, 'en'),
+            draft: translationDraftOut(t.draft),
+          };
+        })(),
       },
       cluster: siblings.map((s) => ({
         id: s._id.toString(),
@@ -300,6 +401,8 @@ const PatchSchema = z.object({
   summary: z.string().min(1).max(1200).optional(),
   pullQuote: z.string().max(70).nullable().optional(),
   image: ImagePatch.optional(),
+  /** Moves the story to another section, if the one it came in under is wrong. */
+  categorySlug: z.string().trim().min(1).max(40).optional(),
 });
 
 /** PATCH /cms/articles/:id — autosave from the composer. */
@@ -338,13 +441,35 @@ articleRoutes.patch(
       );
     }
 
-    const set: Record<string, unknown> = { ...parsed.data, updatedAt: new Date() };
+    const { categorySlug, ...fields } = parsed.data;
+    const set: Record<string, unknown> = { ...fields, updatedAt: new Date() };
+
+    /*
+     * The section, with the copies of it the story carries — denormalised at
+     * creation so the queue and the feed never need a join, so all three move
+     * together. Not "top": that is assembled from every section, never a
+     * story's own.
+     */
+    if (categorySlug !== undefined && categorySlug !== existing.categorySlug) {
+      const category = categorySlug === 'top' ? null : await c.categories.findOne({ slug: categorySlug });
+      if (!category) {
+        throw new AppError('VALIDATION_FAILED', `No such section: ${categorySlug}.`, {
+          issues: [{ path: 'categorySlug', message: 'Pick one of the sections.' }],
+        });
+      }
+      set.categoryId = category._id;
+      set.categorySlug = category.slug;
+      set.categoryLabel = category.label;
+    }
+
     if (parsed.data.summary !== undefined) {
       // Recomputed server-side. A client-supplied count is a client-supplied
       // opinion, and the publish gate must not trust it.
       set.summaryWordCount = countWords(parsed.data.summary);
       set.summaryCharCount = countGraphemes(parsed.data.summary);
     }
+
+    Object.assign(set, englishResetFor(existing, parsed.data));
 
     await c.articles.updateOne({ _id: existing._id }, { $set: set });
     res.json({ ok: true, savedAt: new Date().toISOString() });
@@ -512,6 +637,282 @@ articleRoutes.post(
   }),
 );
 
+/* ────────────────────────────────────────────────────────────────────────────
+ * The English version of a Nepali story.
+ *
+ * Lives on the story (`translation`), drafted by the AI from the editor's
+ * Nepali and shown to English readers only once an editor approves it. Its own
+ * routes rather than fields on PATCH, for one reason: until it is approved, the
+ * English is not something any reader sees, so it can be autosaved even on a
+ * story that is already live — where PATCH refuses. Once approved AND live, it
+ * is corrected like the Nepali: on the edit screen, with a reason.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/** Refuses what has no English version: an English story, or a withdrawn one. */
+async function nepaliStory(id: string) {
+  if (!ObjectId.isValid(id)) throw new AppError('BAD_REQUEST', 'Malformed id.');
+  const c = collections(getDb());
+  const d = await c.articles.findOne({ _id: new ObjectId(id) });
+  if (!d) throw new AppError('NOT_FOUND');
+  if (d.language !== 'ne') {
+    throw new AppError('VALIDATION_FAILED', 'Only Nepali stories have an English version.');
+  }
+  if (d.status === 'retracted' || d.status === 'spiked') {
+    throw new AppError(
+      'INVALID_TRANSITION',
+      d.status === 'retracted' ? 'This story was withdrawn and is no longer edited.' : 'This story was spiked.',
+    );
+  }
+  return d;
+}
+
+/** GET /cms/articles/:id/translation-draft — just the draft, for the composer to poll. */
+articleRoutes.get(
+  '/cms/articles/:id/translation-draft',
+  asyncRoute(async (req, res) => {
+    const id = String(req.params.id ?? '');
+    if (!ObjectId.isValid(id)) throw new AppError('BAD_REQUEST', 'Malformed id.');
+    const c = collections(getDb());
+    const d = await c.articles.findOne({ _id: new ObjectId(id) }, { projection: { translation: 1 } });
+    if (!d) throw new AppError('NOT_FOUND');
+    const t = storedTranslation(d);
+    res.json({
+      draft: translationDraftOut(t?.draft ?? null),
+      /* The boxes too: the draft may have just filled them. */
+      headline: t?.headline ?? '',
+      summary: t?.summary ?? '',
+    });
+  }),
+);
+
+/**
+ * POST /cms/articles/:id/translation-draft — ask the AI for the English.
+ *
+ * Changes nothing a reader sees. Fills the English boxes only where they are
+ * empty; otherwise the draft is offered beside what the editor has.
+ */
+articleRoutes.post(
+  '/cms/articles/:id/translation-draft',
+  asyncRoute(async (req, res) => {
+    const id = String(req.params.id ?? '');
+    const existing = await nepaliStory(id);
+    if (existing.headline.trim() === '' || existing.summary.trim() === '') {
+      throw new AppError(
+        'VALIDATION_FAILED',
+        'Write the Nepali headline and summary first: they are what is translated.',
+      );
+    }
+
+    const requestedAt = await requestTranslationDraft(existing._id);
+
+    await writeAudit({
+      action: 'article.translationDraft',
+      entityType: 'article',
+      entityId: id,
+      actorId: req.staff!.staffId,
+      actorEmail: req.staff!.email,
+      before: null,
+      after: { requestedAt: requestedAt.toISOString() },
+      ip: req.ip ?? null,
+    });
+
+    res.status(202).json({ status: 'pending', requestedAt: requestedAt.toISOString() });
+  }),
+);
+
+const TranslationPatch = z.object({
+  headline: z.string().max(90).optional(),
+  summary: z.string().max(1200).optional(),
+});
+
+/**
+ * PATCH /cms/articles/:id/translation — autosave of the English boxes.
+ *
+ * Changing English an editor already approved puts it back to unapproved: an
+ * approval is of particular words, and these are different ones.
+ */
+articleRoutes.patch(
+  '/cms/articles/:id/translation',
+  asyncRoute(async (req, res) => {
+    const id = String(req.params.id ?? '');
+    const parsed = TranslationPatch.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError('VALIDATION_FAILED', 'Invalid field values.', {
+        issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      });
+    }
+    const existing = await nepaliStory(id);
+    const t = storedTranslation(existing);
+    if (t?.status === 'approved' && existing.status === 'published') {
+      throw new AppError(
+        'INVALID_TRANSITION',
+        'The English version is live, so it is corrected rather than autosaved. Use the edit screen, which records your reason.',
+      );
+    }
+
+    const c = collections(getDb());
+    const headline = parsed.data.headline ?? t?.headline ?? '';
+    const summary = parsed.data.summary ?? t?.summary ?? '';
+    const changed = headline !== (t?.headline ?? '') || summary !== (t?.summary ?? '');
+
+    const next: StoredTranslation = {
+      ...(t ?? emptyTranslation(null)),
+      headline,
+      summary,
+      /* Recomputed here, never taken from the client, as for the Nepali. */
+      summaryWordCount: countWords(summary),
+      summaryCharCount: countGraphemes(summary),
+    };
+    /* The AI's draft, taken as it stands — automatically, or by Use this: the
+       English now matches the Nepali the draft was made from, and is assisted. */
+    const d = t?.draft ?? null;
+    if (changed && d?.status === 'ready' && d.fromHash && headline === d.headline && summary === d.summary) {
+      next.fromHash = d.fromHash;
+      next.draftSource = 'llm_assisted';
+    }
+    if (changed && next.status === 'approved') {
+      next.status = 'draft';
+      next.approvedBy = null;
+      next.approvedAt = null;
+    }
+
+    await c.articles.updateOne(
+      { _id: existing._id },
+      { $set: { translation: next, updatedAt: new Date() } } as never,
+    );
+    res.json({ ok: true, status: next.status, savedAt: new Date().toISOString() });
+  }),
+);
+
+/**
+ * POST /cms/articles/:id/translation/approve — "English checked: show it to
+ * English readers".
+ *
+ * The same content rules as publishing the Nepali, against the English band.
+ * Works on a live story too, so the English can follow a story already out.
+ * Records which Nepali it was checked against, so a later change to the Nepali
+ * shows as "the English may now be out of date".
+ */
+articleRoutes.post(
+  '/cms/articles/:id/translation/approve',
+  asyncRoute(async (req, res) => {
+    const id = String(req.params.id ?? '');
+    const existing = await nepaliStory(id);
+    const t = storedTranslation(existing);
+    if (!t || t.headline.trim() === '' || t.summary.trim() === '') {
+      throw new AppError('VALIDATION_FAILED', 'Write the English headline and summary first.');
+    }
+    if (countGraphemes(t.headline.trim()) < 10) {
+      throw new AppError('VALIDATION_FAILED', 'The English headline is too short to publish.');
+    }
+
+    const c = collections(getDb());
+    const cfg = (await c.config.findOne({})) ?? DEFAULT_CONFIG;
+    const limits = cfg.summaryLimits ?? DEFAULT_CONFIG.summaryLimits;
+    const band = limits.limits.en;
+    const measured = measureSummary(t.summary, limits.limitType as LimitType, 'en');
+    if (measured < band.min || measured > band.max) {
+      throw new AppError(
+        'VALIDATION_FAILED',
+        `The English summary is ${measured} ${limits.limitType}; allowed ${band.min}–${band.max}.`,
+        { measured, min: band.min, max: band.max, unit: limits.limitType },
+      );
+    }
+
+    const now = new Date();
+    /* Conditional on the words approved being the words stored: an autosave
+       landing between the read and this write leaves it unapproved. */
+    const write = await c.articles.updateOne(
+      {
+        _id: existing._id,
+        status: { $ne: 'retracted' },
+        'translation.headline': t.headline,
+        'translation.summary': t.summary,
+      } as never,
+      {
+        $set: {
+          'translation.status': 'approved',
+          'translation.approvedBy': new ObjectId(req.staff!.staffId),
+          'translation.approvedAt': now,
+          'translation.fromHash': nepaliFingerprint(existing.headline, existing.summary),
+          updatedAt: now,
+        },
+      } as never,
+    );
+    if (write.matchedCount === 0) {
+      throw new AppError(
+        'INVALID_TRANSITION',
+        'The English changed while you were approving it. Check it and approve again.',
+      );
+    }
+
+    await writeAudit({
+      action: 'article.translationApprove',
+      entityType: 'article',
+      entityId: id,
+      actorId: req.staff!.staffId,
+      actorEmail: req.staff!.email,
+      before: { status: t.status },
+      after: { status: 'approved', headline: t.headline, summary: t.summary, storyStatus: existing.status },
+      ip: req.ip ?? null,
+    });
+
+    res.json({ ok: true, status: 'approved', approvedAt: now.toISOString() });
+  }),
+);
+
+/**
+ * POST /cms/articles/:id/translation/unapprove — take the English back.
+ *
+ * On a live story this removes it from English readers' feeds at once; the
+ * Nepali is untouched.
+ */
+articleRoutes.post(
+  '/cms/articles/:id/translation/unapprove',
+  asyncRoute(async (req, res) => {
+    const id = String(req.params.id ?? '');
+    const existing = await nepaliStory(id);
+    const t = storedTranslation(existing);
+    if (t?.status !== 'approved') {
+      throw new AppError('INVALID_TRANSITION', 'The English version is not approved.');
+    }
+    const reason = z.object({ reason: z.string().optional() }).safeParse(req.body ?? {});
+    const why = reason.success ? (reason.data.reason ?? '').trim() : '';
+    if (existing.status === 'published' && why.length < 10) {
+      throw new AppError(
+        'VALIDATION_FAILED',
+        'English readers can see this now. Say why it is being taken back, in at least ten characters.',
+      );
+    }
+
+    const c = collections(getDb());
+    await c.articles.updateOne(
+      { _id: existing._id },
+      {
+        $set: {
+          'translation.status': 'draft',
+          'translation.approvedBy': null,
+          'translation.approvedAt': null,
+          updatedAt: new Date(),
+        },
+      } as never,
+    );
+
+    await writeAudit({
+      action: 'article.translationUnapprove',
+      entityType: 'article',
+      entityId: id,
+      actorId: req.staff!.staffId,
+      actorEmail: req.staff!.email,
+      before: { status: 'approved' },
+      after: { status: 'draft', storyStatus: existing.status, reason: why === '' ? null : why },
+      ip: req.ip ?? null,
+    });
+
+    res.json({ ok: true, status: 'draft' });
+  }),
+);
+
 /**
  * POST /cms/articles/:id/publisher-photo — put the publisher's own photo on a
  * draft that does not have one.
@@ -644,6 +1045,11 @@ const EditSchema = z.object({
   /* Absent leaves the picture alone; null removes it. The same convention as
      the autosave route, so the composer and the edit screen agree. */
   image: ImagePatch.optional(),
+  /* The English version of a Nepali story, when it is being corrected too.
+     Absent leaves it alone. */
+  translation: z
+    .object({ headline: z.string().min(1).max(90), summary: z.string().min(1).max(1200) })
+    .optional(),
   reason: z.string().min(10).max(300),
 });
 
@@ -728,6 +1134,43 @@ articleRoutes.post(
       if (!image.credit) throw new AppError('VALIDATION_FAILED', 'Image has no credit.');
     }
 
+    /*
+     * The English, held to the same rules when English readers see it. One not
+     * yet approved is only saved, as autosave would; it is checked when it is
+     * approved.
+     */
+    const t = storedTranslation(existing);
+    let translation: StoredTranslation | null = null;
+    if (parsed.data.translation !== undefined) {
+      if (existing.language !== 'ne') {
+        throw new AppError('VALIDATION_FAILED', 'Only Nepali stories have an English version.');
+      }
+      const en = { headline: parsed.data.translation.headline.trim(), summary: parsed.data.translation.summary };
+      if (t?.status === 'approved') {
+        if (countGraphemes(en.headline) < 10) {
+          throw new AppError('VALIDATION_FAILED', 'The English headline is too short to publish.');
+        }
+        const enBand = limits.limits.en;
+        const enMeasured = measureSummary(en.summary, limits.limitType as LimitType, 'en');
+        if (enMeasured < enBand.min || enMeasured > enBand.max) {
+          throw new AppError(
+            'VALIDATION_FAILED',
+            `The English summary is ${enMeasured} ${limits.limitType}; allowed ${enBand.min}–${enBand.max}.`,
+            { measured: enMeasured, min: enBand.min, max: enBand.max, unit: limits.limitType },
+          );
+        }
+      }
+      translation = {
+        ...(t ?? emptyTranslation(null)),
+        headline: en.headline,
+        summary: en.summary,
+        summaryWordCount: countWords(en.summary),
+        summaryCharCount: countGraphemes(en.summary),
+        /* Corrected alongside the Nepali as it now reads. */
+        fromHash: nepaliFingerprint(headline, parsed.data.summary),
+      };
+    }
+
     const now = new Date();
 
     /* Compare-and-swap on the status, as publishing does. If someone withdrew
@@ -749,6 +1192,10 @@ articleRoutes.post(
       updatedAt: now,
     };
     if (parsed.data.image !== undefined) set.image = parsed.data.image;
+    if (translation !== null) set.translation = translation;
+    const englishReset =
+      translation === null ? englishResetFor(existing, { headline, summary: parsed.data.summary }) : {};
+    Object.assign(set, englishReset);
 
     const write = await c.articles.updateOne(
       { _id: existing._id, status: 'published' },
@@ -779,18 +1226,37 @@ articleRoutes.post(
         summary: existing.summary,
         pullQuote: existing.pullQuote ?? null,
         image: existing.image ?? null,
+        ...(translation !== null
+          ? { translation: t === null ? null : { headline: t.headline, summary: t.summary, status: t.status } }
+          : {}),
       },
       after: {
         headline,
         summary: parsed.data.summary,
         pullQuote: parsed.data.pullQuote ?? existing.pullQuote ?? null,
         image: image ?? null,
+        ...(translation !== null
+          ? { translation: { headline: translation.headline, summary: translation.summary, status: translation.status } }
+          : {}),
+        ...(Object.keys(englishReset).length > 0 ? { translation: { status: 'draft' } } : {}),
         reason,
       },
       ip: req.ip ?? null,
     });
 
-    res.json({ ok: true, lastEditedAt: now.toISOString() });
+    res.json({
+      ok: true,
+      lastEditedAt: now.toISOString(),
+      /* What happened to the English, so the edit screen can say so. */
+      english:
+        translation !== null
+          ? 'corrected'
+          : Object.keys(englishReset).length > 0
+            ? 'withdrawn'
+            : t === null
+              ? 'none'
+              : 'unchanged',
+    });
   }),
 );
 

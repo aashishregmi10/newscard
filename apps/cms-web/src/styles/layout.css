@@ -191,6 +191,46 @@
   white-space: nowrap;
 }
 
+/*
+ * A heading that opens onto its own sections (Interactions: Voting and
+ * Rating). The arrow turns when it is open; the heading takes the accent while
+ * the screen is one of its sections, so the way back is visible even folded.
+ */
+.rail-chevron {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ink-faint);
+  transition: transform var(--fast) var(--ease);
+}
+
+.rail-group[aria-expanded='true'] .rail-chevron {
+  transform: rotate(180deg);
+}
+
+.rail-group[data-holds-current],
+.rail-group[data-holds-current] .rail-icon {
+  color: var(--accent);
+}
+
+.rail-subnav {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rail-subnav .rail-item {
+  min-height: 40px;
+  padding-left: calc(var(--s4) + 24px);
+  font-size: var(--text-sm);
+}
+
+.rail-subnav .rail-icon {
+  width: 18px;
+  height: 18px;
+  margin-right: 16px;
+}
+
 /* A count beside the section it counts, so "how much is waiting" is answerable
    without opening the queue. Material's Badge, at its small size. */
 .rail-count {
@@ -417,6 +457,20 @@
   .rail-item {
     justify-content: center;
     padding: var(--s3);
+  }
+
+  /* Icons only: the sections show under their heading's icon, and the arrow
+     would be a second mark with nothing to point at. */
+  .rail-chevron {
+    display: none;
+  }
+
+  .rail-subnav .rail-item {
+    padding: var(--s2) var(--s3);
+  }
+
+  .rail-subnav .rail-icon {
+    margin-right: 0;
   }
 
   .rail-icon {

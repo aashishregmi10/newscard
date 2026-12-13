@@ -61,7 +61,7 @@ export function Privacy() {
       <p>
         <strong>Notification details.</strong> If you allow notifications: a push token (an address for your
         phone issued through Expo and Google&rsquo;s Firebase Cloud Messaging), the app and Android version,
-        your chosen languages and your notification settings. Turning notifications off stops them; the token
+        your reading language and your notification settings. Turning notifications off stops them; the token
         is deleted with the install record.
       </p>
       <p>
@@ -82,10 +82,16 @@ export function Privacy() {
       <h2>If you sign in with Google</h2>
       <p>
         Signing in is optional and only used for votes and ratings, so that each Google account votes once.
-        Google confirms the sign-in to us with a token; we keep only a one-way code computed from your Google
-        account number. We never store your name, email or photo — the app shows your name to you from the
-        sign-in on your phone, and it does not leave the phone. Your votes and ratings are kept with that code
-        until you delete your account. A sign-in on a phone lasts up to 180 days.
+        Google confirms the sign-in to us with a token. From it we keep a one-way code computed from your
+        Google account number, the name on your Google account, and its email address if Google has verified
+        it — refreshed each time you sign in. Not your photo. We use your name and email only to know who has
+        an account and to help you with it; we do not sell or share them.
+      </p>
+      <p>
+        Our editorial staff can see your name, email, when you joined and last signed in, and how many polls
+        you answered. Never what you chose: your votes and ratings are kept against the one-way code alone, and
+        are not shown against your name to anyone. All of it is kept until you delete your account. A sign-in
+        on a phone lasts up to 180 days.
       </p>
 
       <h2>YouTube</h2>
@@ -107,22 +113,23 @@ export function Privacy() {
         We use service providers that act on our instructions and may not use the data for anything else:
         MongoDB Atlas (database), Expo and Google Firebase Cloud Messaging (delivering notifications), Google
         (confirming sign-ins), and the company that hosts our servers. Google&rsquo;s Gemini helps our editors
-        draft summaries of publishers&rsquo; articles; no reader data is sent to it.
+        draft summaries of publishers&rsquo; articles, and English versions of our own Nepali summaries; no
+        reader data is sent to it.
       </p>
 
       <h2>Security</h2>
       <p>
         Data travels over HTTPS. Sign-in sessions are stored only as one-way hashes, and Google account numbers
-        only as keyed one-way codes, so a copy of our database would not reveal who anyone is. Access is
-        limited to the staff who need it.
+        only as keyed one-way codes. The names and email addresses of signed-in readers are seen only by our
+        editorial staff, each signed in with their own account. Access is limited to the staff who need it.
       </p>
 
       <h2>Deleting your data</h2>
       <ul className="site-list">
         <li>
           <strong>Your account</strong> — in the app: Settings → Account → Delete account and data. Or on the
-          web: <a href={routeToHash(Routes.deleteAccount())}>delete your account</a>. This removes the account,
-          every sign-in, and all your votes and ratings, at once.
+          web: <a href={routeToHash(Routes.deleteAccount())}>delete your account</a>. This removes the account —
+          your name and email with it — every sign-in, and all your votes and ratings, at once.
         </li>
         <li>
           <strong>Everything else</strong> is tied only to the install identifier and is deleted on the schedule
@@ -162,7 +169,9 @@ export function Terms() {
       <p>
         Each card summarises reporting by the publisher it names and links to their article; the reporting,
         photos and logos belong to them and are used under agreement. Summaries are drafted with the help of AI
-        and reviewed by an editor before publication. A summary is short by design and can leave things out or
+        and reviewed by an editor before publication. For readers who read in English, a Nepali story is
+        shown in an English version translated from our Nepali summary with the help of AI, and checked by
+        an editor before English readers see it; it says that it was translated. A summary is short by design and can leave things out or
         get them wrong — read the original before relying on it, and tell us at <Mail to={SITE.emails.legal} />{' '}
         so we can correct it.
       </p>

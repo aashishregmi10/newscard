@@ -24,7 +24,13 @@ v1.use(eventRoutes);
 v1.use(videoRoutes);
 v1.use(interactionRoutes);
 
-/** GET /v1/articles/:slug — deep-link resolution. Spec Ch. 6.6. */
+/**
+ * GET /v1/articles/:slug — deep-link resolution. Spec Ch. 6.6.
+ *
+ * `?lang=en` from an English reader returns the story's approved English when
+ * it has one, and the story as written when it does not — never a 404 for
+ * want of a translation, so a shared link or a notification always opens.
+ */
 v1.get(
   '/articles/:slug',
   asyncRoute(async (req, res) => {
@@ -39,7 +45,8 @@ v1.get(
     if (doc.status === 'retracted') throw gone();
     if (doc.status !== 'published') throw new AppError('NOT_FOUND');
 
-    res.json({ item: toArticleCard(doc) });
+    const lang = req.query.lang === 'en' ? 'en' : null;
+    res.json({ item: toArticleCard(doc, lang) });
   }),
 );
 

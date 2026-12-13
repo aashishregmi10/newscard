@@ -19,7 +19,7 @@ import { SignInScreen } from '../src/components/SignInScreen';
 import { installGlobalErrorHandlers, flushEvents } from '../src/lib/telemetry';
 
 function Root() {
-  const { isDark, theme, ready, languageChosen, chooseLanguages, languages, signInOffered, markSignInOffered } =
+  const { isDark, theme, ready, languageChosen, chooseReadingLanguage, lang, signInOffered, markSignInOffered } =
     useSettings();
   const reader = useReader();
   // The card layout is tuned to one Devanagari metric. Painting with the system
@@ -69,7 +69,7 @@ function Root() {
     return (
       <>
         <StatusBar style={isDark ? 'light' : 'dark'} />
-        <FirstRun theme={theme} isDark={isDark} onChoose={chooseLanguages} />
+        <FirstRun theme={theme} isDark={isDark} onChoose={chooseReadingLanguage} />
       </>
     );
   }
@@ -86,7 +86,7 @@ function Root() {
         <SignInScreen
           theme={theme}
           isDark={isDark}
-          lang={languages.includes('ne') ? 'ne' : 'en'}
+          lang={lang}
           onDone={markSignInOffered}
         />
       </>

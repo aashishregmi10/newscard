@@ -2,6 +2,7 @@ import { keySentences, type Band } from './keySentences.js';
 import {
   DEFAULT_MODELS,
   geminiSummarise,
+  geminiTranslate,
   sdkGenerate,
   SummariserUnavailable,
   type GenerateFn,
@@ -35,10 +36,13 @@ export {
   DEFAULT_MODELS,
   forgetRestingModels,
   geminiSummarise,
+  fitHeadline,
+  geminiTranslate,
   systemPrompt,
+  translationPrompt,
   SummariserUnavailable,
 } from './gemini.js';
-export type { GenerateFn, GeminiRequest, GeminiResult } from './gemini.js';
+export type { GenerateFn, GeminiRequest, GeminiResult, TranslateRequest, TranslateResult } from './gemini.js';
 
 export interface SummariseInput {
   /** The source: the full article, or a video's description. */
@@ -117,5 +121,64 @@ export async function summarise(
     return { text: out.text, source: 'gemini', model: out.model, note: null };
   } catch (e) {
     return fallback(e instanceof SummariserUnavailable ? e.message : 'The AI could not be used.');
+  }
+}
+
+/* ── The English version of a Nepali story ───────────────────────────────── */
+
+export interface TranslateInput {
+  /** The editor's Nepali headline and summary. */
+  headline: string;
+  summary: string;
+  /** The English length band. */
+  band: Band;
+  headlineMax: number;
+}
+
+/**
+ * Either the AI's English version, or why there is none. Never throws, like
+ * `summarise` — but there is no fallback: picking sentences cannot translate,
+ * so when the AI is unavailable the editor writes the English themselves.
+ */
+export type TranslationOutcome =
+  | { ok: true; headline: string; summary: string; model: string }
+  | { ok: false; note: string };
+
+export async function translate(input: TranslateInput, options: SummariseOptions = {}): Promise<TranslationOutcome> {
+  const env = options.env ?? process.env;
+  if (input.headline.trim() === '' || input.summary.trim() === '') {
+    return { ok: false, note: 'Write the Nepali headline and summary first: they are what is translated.' };
+  }
+
+  const generate =
+    options.generate ?? (summariserConfigured(env) ? sdkGenerate(env.GEMINI_API_KEY!.trim()) : null);
+  if (generate === null) {
+    return {
+      ok: false,
+      note:
+        (env.SUMMARY_PROVIDER ?? '').trim().toLowerCase() === 'none'
+          ? 'AI drafting is switched off (SUMMARY_PROVIDER=none). Write the English version yourself.'
+          : 'No AI is configured (GEMINI_API_KEY is not set). Write the English version yourself.',
+    };
+  }
+
+  const models = (env.GEMINI_MODELS ?? '')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+
+  try {
+    const out = await geminiTranslate(
+      { headline: input.headline.trim(), summary: input.summary.trim(), band: input.band, headlineMax: input.headlineMax },
+      generate,
+      models.length > 0 ? models : DEFAULT_MODELS,
+      options.now,
+    );
+    return { ok: true, headline: out.headline, summary: out.summary, model: out.model };
+  } catch (e) {
+    return {
+      ok: false,
+      note: `${e instanceof SummariserUnavailable ? e.message : 'The AI could not be used.'} Write the English version yourself, or try again later.`,
+    };
   }
 }

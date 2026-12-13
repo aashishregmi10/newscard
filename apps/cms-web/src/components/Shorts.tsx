@@ -23,6 +23,7 @@ import {
   Tabs,
   type TabDef,
 } from '../ui';
+import { FlashBanner } from './FlashBanner';
 import { ShortLeads } from './ShortLeads';
 
 /**
@@ -111,6 +112,7 @@ export function Shorts({ tab, page }: { tab: ShortsTab; page: number }) {
           </Button>
         </div>
       </div>
+      <FlashBanner />
 
       <Tabs
         tabs={tabs}

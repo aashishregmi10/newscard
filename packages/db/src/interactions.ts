@@ -38,7 +38,14 @@ export interface ReaderDoc {
   _id: ObjectId;
   /** HMAC-SHA256 of Google's account number. Never the number itself. */
   subHash: string;
+  /** The Google account's name, refreshed at each sign-in. Absent on readers
+   *  who have not signed in since 12 Oct 2026, when it began to be kept. */
+  name?: string;
+  /** Lower-case, and only when Google has verified it. Absent as `name` is. */
+  email?: string;
+  /** Joined. */
   createdAt: Date;
+  /** The last sign-in. */
   lastSeenAt: Date;
 }
 
@@ -67,6 +74,15 @@ export function interactionCollections(db: Db): InteractionCollections {
     readers: db.collection<ReaderDoc>('readers'),
     readerSessions: db.collection<ReaderSessionDoc>('readerSessions'),
   };
+}
+
+/**
+ * The sections an Interaction is shown in, besides the top feed. Any number
+ * since 10 Oct 2026 (`categorySlugs`); one before (`categorySlug`).
+ */
+export function interactionSections(i: Pick<Interaction, 'categorySlugs' | 'categorySlug'>): string[] {
+  if (i.categorySlugs !== undefined) return i.categorySlugs;
+  return i.categorySlug ? [i.categorySlug] : [];
 }
 
 /**

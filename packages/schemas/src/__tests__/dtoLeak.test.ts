@@ -29,6 +29,9 @@ const INTERNAL_FIELDS = [
   'lastEditReason',
   // An editorial judgement about a story, not a fact about it.
   'adsSuppressed',
+  // The English version's workings: who approved it, the AI's offer. A reader
+  // gets the approved text in the card's own headline and summary, never this.
+  'translation',
 ];
 
 describe('card DTO does not leak internal fields', () => {
@@ -55,6 +58,7 @@ describe('card DTO does not leak internal fields', () => {
         'source',
         'sourcePublishedAt',
         'summary',
+        'translatedFrom',
       ].sort(),
     );
   });

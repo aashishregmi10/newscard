@@ -22,24 +22,27 @@ import { SaarLogo } from './SaarMark';
  *
  * So: one screen, one decision, and two lines telling the reader how the app
  * moves. It can be answered in a single tap and never appears again.
+ *
+ * Two choices since 1 Nov 2026, not three: English readers get the Nepali
+ * stories too, in English our editors have checked, so "both" would show each
+ * of those stories twice. A reader who had chosen both sees this once more.
  */
 
 interface Props {
   theme: Theme;
   isDark: boolean;
-  onChoose: (languages: Array<'ne' | 'en'>) => void;
+  onChoose: (lang: 'ne' | 'en') => void;
 }
 
-const CHOICES: Array<{ key: string; label: string; sub: string; langs: Array<'ne' | 'en'> }> = [
-  { key: 'ne', label: 'नेपाली', sub: 'Nepali only', langs: ['ne'] },
-  { key: 'both', label: 'नेपाली + English', sub: 'Both languages', langs: ['ne', 'en'] },
-  { key: 'en', label: 'English', sub: 'English only', langs: ['en'] },
+const CHOICES: Array<{ key: 'ne' | 'en'; label: string; sub: string }> = [
+  { key: 'ne', label: 'नेपाली', sub: 'समाचार नेपालीमा · News in Nepali' },
+  { key: 'en', label: 'English', sub: 'Nepali stories in English, checked by our editors' },
 ];
 
 export function FirstRun({ theme, isDark, onChoose }: Props) {
   const insets = useSafeAreaInsets();
 
-  // Scrolls only if it must: on a short phone at a large text size the three
+  // Scrolls only if it must: on a short phone at a large text size the
   // choices and the two hints are taller than the screen, and the hints are
   // the part that would otherwise be lost under the navigation bar.
   return (
@@ -71,9 +74,9 @@ export function FirstRun({ theme, isDark, onChoose }: Props) {
               styles.choice,
               { borderColor: theme.divider, backgroundColor: pressed ? theme.surfaceRaised : 'transparent' },
             ]}
-            onPress={() => onChoose(c.langs)}
+            onPress={() => onChoose(c.key)}
             accessibilityRole="button"
-            accessibilityLabel={c.sub}
+            accessibilityLabel={`${c.label}. ${c.sub}`}
           >
             <View style={styles.choiceText}>
               <Text style={[styles.choiceLabel, { color: theme.textPrimary }]}>{c.label}</Text>

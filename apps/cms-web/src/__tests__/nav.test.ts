@@ -53,8 +53,15 @@ const ALL_ROUTES: readonly Route[] = [
   Routes.advertisers(),
   Routes.interactions(),
   Routes.interactions({ tab: 'closed', page: 2 }),
+  Routes.interactions({ kind: 'rating' }),
+  Routes.interactions({ kind: 'rating', tab: 'drafts', page: 3 }),
   Routes.interactionNew(),
+  Routes.interactionNew('rating'),
   Routes.interaction('65f1c2a4b8e9d0123456789d'),
+  Routes.interaction('65f1c2a4b8e9d0123456789e', 'rating'),
+  Routes.users(),
+  Routes.users({ page: 2, q: 'sample reader' }),
+  Routes.user('65f1c2a4b8e9d0123456789f'),
 ];
 
 describe('parseRoute and routeToHash', () => {
@@ -233,18 +240,48 @@ describe('the tab in the URL', () => {
     }
   });
 
-  it('separates the Interactions list, the new form and one Interaction', () => {
+  it('gives Voting and Rating each a list, a new form and their Interactions', () => {
+    expect(parseRoute('#/interactions/votes')).toEqual(Routes.interactions({ kind: 'vote' }));
+    expect(parseRoute('#/interactions/ratings?tab=drafts')).toEqual(
+      Routes.interactions({ kind: 'rating', tab: 'drafts' }),
+    );
+    expect(parseRoute('#/interactions/ratings?tab=nonsense')).toEqual(Routes.interactions({ kind: 'rating' }));
+    expect(parseRoute('#/interactions/votes/new')).toEqual(Routes.interactionNew('vote'));
+    expect(parseRoute('#/Interactions/Ratings/New')).toEqual(Routes.interactionNew('rating'));
+    expect(parseRoute('#/interactions/ratings/65f1c2a4b8e9d0123456789d')).toEqual(
+      Routes.interaction('65f1c2a4b8e9d0123456789d', 'rating'),
+    );
+    expect(parseRoute('#/interactions/votes/a/b')).toEqual(DEFAULT_ROUTE);
+    expect(routeToHash(Routes.interactionNew('rating'))).toBe('#/interactions/ratings/new');
+
+    for (const r of [Routes.interactions(), Routes.interactionNew(), Routes.interaction('x')]) {
+      expect(sectionOf(r)).toBe('votes');
+    }
+    for (const r of [
+      Routes.interactions({ kind: 'rating' }),
+      Routes.interactionNew('rating'),
+      Routes.interaction('x', 'rating'),
+    ]) {
+      expect(sectionOf(r)).toBe('ratings');
+    }
+  });
+
+  it('opens the Users list, its search and pages, and one user', () => {
+    expect(parseRoute('#/users')).toEqual(Routes.users());
+    expect(parseRoute('#/users?q=sample&page=3')).toEqual(Routes.users({ page: 3, q: 'sample' }));
+    expect(parseRoute('#/users/65f1c2a4b8e9d0123456789f')).toEqual(Routes.user('65f1c2a4b8e9d0123456789f'));
+    expect(parseRoute('#/users/a/b')).toEqual(DEFAULT_ROUTE);
+    for (const r of [Routes.users(), Routes.user('x')]) expect(sectionOf(r)).toBe('users');
+  });
+
+  it('still opens the addresses from before Voting and Rating were apart, on Voting', () => {
     expect(parseRoute('#/interactions')).toEqual(Routes.interactions());
     expect(parseRoute('#/interactions?tab=drafts')).toEqual(Routes.interactions({ tab: 'drafts' }));
-    expect(parseRoute('#/interactions?tab=nonsense')).toEqual(Routes.interactions());
-    expect(parseRoute('#/interactions/new')).toEqual(Routes.interactionNew());
+    expect(parseRoute('#/interactions/new')).toEqual(Routes.interactionNew('vote'));
     expect(parseRoute('#/interactions/65f1c2a4b8e9d0123456789d')).toEqual(
-      Routes.interaction('65f1c2a4b8e9d0123456789d'),
+      Routes.interaction('65f1c2a4b8e9d0123456789d', 'vote'),
     );
     expect(parseRoute('#/interactions/a/b')).toEqual(DEFAULT_ROUTE);
-    for (const r of [Routes.interactions(), Routes.interactionNew(), Routes.interaction('x')]) {
-      expect(sectionOf(r)).toBe('interactions');
-    }
   });
 
   it('opens the edit screen for one published story', () => {

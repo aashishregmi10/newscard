@@ -211,6 +211,10 @@ function Compose({ targets, onSent }: { targets: NotifyTargets; onSent: () => vo
     bodyEn.trim() !== '' &&
     languages.length > 0;
   const needsStory = type !== 'digest' && articleId === '';
+  const chosenStory = targets.articles.find((a) => a.id === articleId);
+  /* A Nepali story with no checked English opens in Nepali for English readers. */
+  const opensInNepali =
+    chosenStory !== undefined && chosenStory.englishApproved === false && languages.includes('en');
 
   const doSend = async () => {
     setReport(null);
@@ -290,9 +294,11 @@ function Compose({ targets, onSent }: { targets: NotifyTargets; onSent: () => vo
           note={
             needsStory
               ? `A ${type} notification must link to a story. Only published stories are listed — a tap has to land on something readable.`
-              : 'Only published stories appear here.'
+              : opensInNepali
+                ? 'English readers will open this story in Nepali: its English version has not been checked yet.'
+                : 'Only published stories appear here.'
           }
-          noteTone={needsStory ? 'warn' : 'default'}
+          noteTone={needsStory || opensInNepali ? 'warn' : 'default'}
         >
           {(f) => (
             <Combobox

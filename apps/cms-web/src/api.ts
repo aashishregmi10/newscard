@@ -330,7 +330,12 @@ export interface QueueItem {
   possibleDuplicate: boolean;
   possibleLanguageMismatch: boolean;
   clusterId: string | null;
+  /** The English version of a Nepali story; null for an English story. */
+  english?: EnglishState;
 }
+
+/** Where a Nepali story's English version stands. */
+export type EnglishState = 'approved' | 'draft' | 'none' | null;
 
 /**
  * The summariser's draft. Offered to the editor, never forced on them: it fills
@@ -347,6 +352,33 @@ export interface SummaryDraftData {
   error: string | null;
   requestedAt: string;
   finishedAt: string | null;
+}
+
+/** The AI's English for a Nepali story, as offered. */
+export interface TranslationDraftData {
+  status: 'pending' | 'ready' | 'failed';
+  headline: string | null;
+  summary: string | null;
+  model: string | null;
+  error: string | null;
+  requestedAt: string;
+  finishedAt: string | null;
+}
+
+/**
+ * The English version of a Nepali story. English readers see it only once an
+ * editor approves it.
+ */
+export interface ArticleTranslationData {
+  headline: string;
+  summary: string;
+  status: 'draft' | 'approved';
+  approvedAt: string | null;
+  draftSource: 'human' | 'llm_assisted';
+  /** The Nepali changed after this English was drafted or checked. */
+  stale: boolean;
+  measured: number;
+  draft: TranslationDraftData | null;
 }
 
 export interface ArticleDetail {
@@ -369,6 +401,8 @@ export interface ArticleDetail {
   /** Why promoting could not bring the publisher's photo, when it tried. */
   photoNote: string | null;
   summaryDraft: SummaryDraftData | null;
+  /** Nepali stories only; null until any English exists. */
+  translation?: ArticleTranslationData | null;
   publishedAt: string | null;
   retractedAt: string | null;
   retractionReason: string | null;
@@ -424,6 +458,7 @@ export interface PublishedRow {
   lastEditedAt: string | null;
   lastEditReason: string | null;
   hasImage: boolean;
+  english?: EnglishState;
 }
 
 /** A Short found on a licensed publisher's YouTube channel. */
@@ -484,6 +519,8 @@ export interface NotifyTargets {
     language: 'ne' | 'en';
     categorySlug: string;
     publishedAt: string | null;
+    /** Whether English readers open it in English. */
+    englishApproved?: boolean;
   }>;
   devices: { total: number; withToken: number; notifEnabled: number };
   /** Surfaced before the editor writes anything: during quiet hours a send is
@@ -630,6 +667,28 @@ export interface LicenceResult {
 /* ------------------------------------------------------------ interactions */
 
 export type InteractionType = 'rating' | 'vote';
+/**
+ * A reader who has signed in with Google, as the Users screens show them:
+ * what is kept of them, and nothing about what they chose in a poll.
+ */
+export interface ReaderRow {
+  id: string;
+  /** Null: not signed in since 12 Oct 2026, when names began to be kept. */
+  name: string | null;
+  /** Verified by Google; null as `name` is, or when Google had not verified it. */
+  email: string | null;
+  joinedAt: string | null;
+  lastSignedInAt: string | null;
+}
+
+export interface ReaderDetail extends ReaderRow {
+  /** Polls voted in, and polls rated: counts only. */
+  votes: number;
+  ratings: number;
+  /** Phones signed in now. */
+  signedInOn: number;
+}
+
 export type InteractionTabName = 'live' | 'drafts' | 'closed';
 
 export interface OptionImageData {
@@ -638,6 +697,22 @@ export interface OptionImageData {
   width: number;
   height: number;
   urls: { sm: string | null; md: string | null; lg: string | null };
+}
+
+/** A sponsor's logo, squared by the ad-image upload (kind=logo). */
+export interface SponsorLogoData {
+  blurHash: string | null;
+  width: number;
+  height: number;
+  urls: { sm: string | null; md: string | null; lg: string | null };
+}
+
+/** Who paid for an Interaction: "Sponsored by" on the card. */
+export interface InteractionSponsorData {
+  name: string;
+  /** Opened when a reader taps the label. https:// only. */
+  url: string | null;
+  logo: SponsorLogoData | null;
 }
 
 export interface InteractionOptionData {
@@ -671,9 +746,11 @@ export interface InteractionRow {
   /** From the status AND the dates: a live one past its closing date is closed. */
   phase: 'draft' | 'scheduled' | 'open' | 'closed';
   language: 'ne' | 'en';
-  categorySlug: string | null;
+  /** Shown in these sections and in the top feed. Empty: the top feed only. */
+  categorySlugs: string[];
   title: string;
   options: InteractionOptionData[];
+  sponsor: InteractionSponsorData | null;
   opensAt: string | null;
   closesAt: string | null;
   publishedAt: string | null;
@@ -686,11 +763,12 @@ export interface InteractionRow {
 export interface InteractionInputData {
   type: InteractionType;
   language: 'ne' | 'en';
-  categorySlug: string | null;
+  categorySlugs: string[];
   title: string;
   options: Array<{ id?: string; name: string; detail: string | null; image: OptionImageData | null }>;
   opensAt: string | null;
   closesAt: string | null;
+  sponsor: InteractionSponsorData | null;
 }
 
 /** The server's field-by-field refusal: the same words the site shows on each field. */
@@ -752,6 +830,8 @@ export const api = {
       pullQuote?: string | null;
       /** null removes the image, which is how an editor changes their mind. */
       image?: ArticleImageData | null;
+      /** Another section. Not "top": that is made from every section. */
+      categorySlug?: string;
     },
   ) =>
     req<{ ok: true; savedAt: string }>(`/cms/articles/${id}`, {
@@ -792,10 +872,17 @@ export const api = {
       headline: string;
       summary: string;
       image?: ArticleImageData | null;
+      /** The English version, when it is corrected too. */
+      translation?: { headline: string; summary: string };
       reason: string;
     },
   ) =>
-    req<{ ok: true; lastEditedAt: string }>(
+    req<{
+      ok: true;
+      lastEditedAt: string;
+      /** `withdrawn`: the Nepali changed and the English was taken back for checking. */
+      english?: 'none' | 'unchanged' | 'corrected' | 'withdrawn';
+    }>(
       `/cms/articles/${id}/edit`,
       { method: 'POST', body: JSON.stringify(body) },
     ),
@@ -960,11 +1047,23 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  /* --------------------------------------------------------------- users */
+
+  readers: (page: number, q: string, signal?: AbortSignal) =>
+    req<{ items: ReaderRow[]; total: number; perPage: number }>(
+      `/cms/readers?page=${page}&q=${encodeURIComponent(q)}`,
+      { signal },
+    ),
+
+  reader: (id: string, signal?: AbortSignal) =>
+    req<{ reader: ReaderDetail }>(`/cms/readers/${encodeURIComponent(id)}`, { signal }),
+
   /* -------------------------------------------------------- interactions */
 
-  interactions: (tab: InteractionTabName, page: number, signal?: AbortSignal) =>
+  /** One kind at a time: Voting and Rating are separate screens. */
+  interactions: (type: InteractionType, tab: InteractionTabName, page: number, signal?: AbortSignal) =>
     req<{ items: InteractionRow[]; total: number; perPage: number; counts: Record<InteractionTabName, number> }>(
-      `/cms/interactions?tab=${tab}&page=${page}`,
+      `/cms/interactions?type=${type}&tab=${tab}&page=${page}`,
       { signal },
     ),
 
@@ -1118,6 +1217,42 @@ export const api = {
     req<{ status: 'pending'; requestedAt: string }>(`/cms/articles/${id}/summary-draft`, {
       method: 'POST',
       body: JSON.stringify({}),
+    }),
+
+  /* ── The English version of a Nepali story ── */
+
+  translationDraft: (id: string, signal?: AbortSignal) =>
+    req<{ draft: TranslationDraftData | null; headline: string; summary: string }>(
+      `/cms/articles/${id}/translation-draft`,
+      { signal },
+    ),
+
+  /** Ask the AI for the English. Fills the English boxes only where empty. */
+  requestTranslationDraft: (id: string) =>
+    req<{ status: 'pending'; requestedAt: string }>(`/cms/articles/${id}/translation-draft`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  /** Autosave of the English boxes. Changing approved English unapproves it. */
+  saveTranslation: (id: string, body: { headline?: string; summary?: string }) =>
+    req<{ ok: true; status: 'draft' | 'approved'; savedAt: string }>(`/cms/articles/${id}/translation`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  /** "English checked": English readers see it once the story is live. */
+  approveTranslation: (id: string) =>
+    req<{ ok: true; status: 'approved'; approvedAt: string }>(`/cms/articles/${id}/translation/approve`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  /** Take the English back. A live story's needs a reason. */
+  unapproveTranslation: (id: string, reason?: string) =>
+    req<{ ok: true; status: 'draft' }>(`/cms/articles/${id}/translation/unapprove`, {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {}),
     }),
 
   /** Asks whether the publisher serves the WordPress posts API. Changes nothing. */

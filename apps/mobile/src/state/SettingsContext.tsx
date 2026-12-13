@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { light, dark, TEXT_SCALE, type TextSizeSetting, type Theme } from '../theme/tokens';
+import { normaliseReadingLanguage, readingLanguageOf, type Lang } from './readingLanguage';
 
 /**
  * User settings.  Spec Ch. 11.2, 11.6.1, 12.2.
@@ -11,10 +12,11 @@ import { light, dark, TEXT_SCALE, type TextSizeSetting, type Theme } from '../th
  * hidden menu.
  */
 
-export type Lang = 'ne' | 'en';
+export type { Lang };
 export type ThemeMode = 'system' | 'light' | 'dark';
 
 interface Settings {
+  /** Always exactly one: the reading language. See readingLanguage.ts. */
   languages: Lang[];
   textSize: TextSizeSetting;
   dataSaver: boolean;
@@ -22,9 +24,9 @@ interface Settings {
   /**
    * Whether the reader has ever chosen a language.
    *
-   * Distinct from "languages is at its default", because ['ne','en'] is both a
-   * sensible default and a perfectly reasonable deliberate choice — the two
-   * cannot be told apart from the value alone.
+   * Distinct from "languages is at its default", because ['ne'] is both the
+   * default and a perfectly reasonable deliberate choice — the two cannot be
+   * told apart from the value alone.
    */
   languageChosen: boolean;
   /**
@@ -42,7 +44,7 @@ interface Settings {
 }
 
 const DEFAULTS: Settings = {
-  languages: ['ne', 'en'],
+  languages: ['ne'],
   textSize: 'default',
   dataSaver: false,
   themeMode: 'system',
@@ -58,9 +60,11 @@ interface Ctx extends Settings {
   theme: Theme;
   isDark: boolean;
   textScale: number;
-  setLanguages: (l: Lang[]) => void;
-  chooseLanguages: (l: Lang[]) => void;
-  toggleLanguage: (l: Lang) => void;
+  /** The reading language: `languages[0]`, named. */
+  lang: Lang;
+  setReadingLanguage: (l: Lang) => void;
+  /** The first-run answer: records the choice and that one was made. */
+  chooseReadingLanguage: (l: Lang) => void;
   setTextSize: (t: TextSizeSetting) => void;
   setDataSaver: (v: boolean) => void;
   setThemeMode: (m: ThemeMode) => void;
@@ -79,7 +83,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     AsyncStorage.getItem(KEY)
       .then((raw) => {
-        if (raw) setSettings({ ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) });
+        if (raw) {
+          const stored = JSON.parse(raw) as Partial<Settings>;
+          /* A reader of both languages from before 1 Nov 2026 is asked again. */
+          setSettings({ ...DEFAULTS, ...stored, ...normaliseReadingLanguage(stored) });
+        }
       })
       .catch(() => {
         // A corrupt or unreadable store must not stop the app booting; defaults
@@ -105,16 +113,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       isDark,
       theme: isDark ? dark : light,
       textScale: TEXT_SCALE[settings.textSize],
-      setLanguages: (languages) => update({ languages }),
-      /** The first-run answer: records the choice and that one was made. */
-      chooseLanguages: (languages: Lang[]) => update({ languages, languageChosen: true }),
-      toggleLanguage: (l) => {
-        const has = settings.languages.includes(l);
-        const next = has ? settings.languages.filter((x) => x !== l) : [...settings.languages, l];
-        // Never allow an empty selection: an empty feed reads as a broken app,
-        // not as a setting the reader changed (Ch. 11.2).
-        if (next.length > 0) update({ languages: next });
-      },
+      lang: readingLanguageOf(settings.languages),
+      setReadingLanguage: (l) => update({ languages: [l] }),
+      chooseReadingLanguage: (l) => update({ languages: [l], languageChosen: true }),
       setTextSize: (textSize) => update({ textSize }),
       setDataSaver: (dataSaver) => update({ dataSaver }),
       setThemeMode: (themeMode) => update({ themeMode }),

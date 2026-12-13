@@ -211,6 +211,9 @@ export async function fetchFeed(opts: {
     /* This app can draw a rating or a vote; older ones cannot, and the server
        sends them none unless asked. */
     interactions: '1',
+    /* This app labels a story translated from Nepali; older ones cannot, and
+       the server sends them none unless asked. */
+    translated: '1',
   });
   if (opts.cursor) params.set('cursor', opts.cursor);
 
@@ -275,11 +278,16 @@ export class ArticleGoneError extends Error {
   }
 }
 
-/** Resolve a deep link. Spec Ch. 6.6. */
-export async function fetchArticle(slug: string): Promise<Card> {
+/**
+ * Resolve a deep link. Spec Ch. 6.6.
+ *
+ * In the reader's language: an English reader gets a Nepali story's checked
+ * English when there is one, and the Nepali when there is not.
+ */
+export async function fetchArticle(slug: string, lang: 'ne' | 'en' = 'ne'): Promise<Card> {
   let res: Response;
   try {
-    res = await fetchWithTimeout(`${API_BASE}/v1/articles/${encodeURIComponent(slug)}`);
+    res = await fetchWithTimeout(`${API_BASE}/v1/articles/${encodeURIComponent(slug)}?lang=${lang}`);
   } catch {
     throw new FeedError('offline', 'Could not reach the server.');
   }

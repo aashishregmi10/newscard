@@ -5,7 +5,12 @@ import { connect, close, getDb, syncIndexes, interactionCollections } from '@saa
 import { createApp } from '../../app.js';
 import { resetEnvCache } from '../../config/index.js';
 import { setGoogleVerifierForTests } from '../../services/readers.service.js';
-import { forgetInteractionCaches, injectInteractions } from '../../services/interactions.service.js';
+import {
+  forgetInteractionCaches,
+  injectInteractions,
+  interactionsForFeed,
+  toInteractionCard,
+} from '../../services/interactions.service.js';
 
 /**
  * Readers answering Interactions, over HTTP, against a real database.
@@ -50,6 +55,9 @@ async function signIn(account: string): Promise<string> {
 
 const as = (token: string) => ({ Authorization: `Reader ${token}` });
 
+/** What the stand-in for Google says about an account, beyond its number. Synthetic. */
+const profiles: Record<string, { name: string | null; email: string | null }> = {};
+
 beforeAll(async () => {
   process.env.GOOGLE_WEB_CLIENT_ID = 'test-client.apps.googleusercontent.com';
   resetEnvCache();
@@ -59,7 +67,7 @@ beforeAll(async () => {
     expect(audiences).toEqual(['test-client.apps.googleusercontent.com']);
     const m = /^good-token-(.+)-padding$/.exec(idToken);
     if (!m) throw new Error('bad signature');
-    return { sub: m[1]! };
+    return { sub: m[1]!, ...profiles[m[1]!] };
   });
 });
 
@@ -90,6 +98,23 @@ describe('signing in', () => {
     expect(JSON.stringify(reader)).not.toContain('acct-1');
     const session = await interactionCollections(getDb()).readerSessions.findOne({});
     expect(session?.tokenHash).not.toBe(token);
+  });
+
+  it('keeps the name on the Google account and its verified email, refreshed at each sign-in', async () => {
+    profiles['acct-9'] = { name: 'Sample Reader', email: 'Sample.Reader@Example.invalid' };
+    await signIn('acct-9');
+    const readers = interactionCollections(getDb()).readers;
+    expect(await readers.findOne({})).toMatchObject({ name: 'Sample Reader', email: 'sample.reader@example.invalid' });
+
+    /* Renamed, and this time no verified email: the name moves, the email stays. */
+    profiles['acct-9'] = { name: 'Sample Reader Renamed', email: null };
+    await signIn('acct-9');
+    expect(await readers.findOne({})).toMatchObject({
+      name: 'Sample Reader Renamed',
+      email: 'sample.reader@example.invalid',
+    });
+    expect(await readers.countDocuments()).toBe(1);
+    delete profiles['acct-9'];
   });
 
   it('refuses a token Google does not confirm', async () => {
@@ -337,6 +362,22 @@ describe('deleting an account', () => {
   });
 });
 
+describe('the sections an Interaction is in', () => {
+  it('shows it in each of its sections and in the top feed, and reads the one section of an older one', async () => {
+    const many = await interaction({ categorySlugs: ['sports', 'world'] });
+    const older = await interaction({ categorySlug: 'nepal', title: 'Sample: an older one' });
+    forgetInteractionCaches();
+    const ids = async (categorySlug: string) =>
+      (await interactionsForFeed(getDb(), { languages: ['en'], categorySlug })).map((c) => c.id).sort();
+
+    expect(await ids('sports')).toEqual([many]);
+    expect(await ids('world')).toEqual([many]);
+    expect(await ids('nepal')).toEqual([older]);
+    expect(await ids('tech')).toEqual([]);
+    expect(await ids('top')).toEqual([many, older].sort());
+  });
+});
+
 describe('Interaction cards in the feed', () => {
   const story = (i: number) => ({ id: `s${i}`, kind: 'article' as const });
   const card = (id: string) => ({
@@ -347,6 +388,34 @@ describe('Interaction cards in the feed', () => {
     title: 'x',
     options: [],
     closesAt: null,
+  });
+
+  it('carries its sponsor: the name, the link and the logo, and null when there is none', () => {
+    const base = {
+      _id: new ObjectId(),
+      type: 'vote',
+      status: 'live',
+      language: 'en',
+      categorySlug: null,
+      title: 'Sample: which momo shop is best?',
+      options: [],
+      opensAt: null,
+      closesAt: null,
+      publishedAt: null,
+      closedAt: null,
+      createdBy: 'test',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const logo = { blurHash: null, width: 256, height: 256, urls: { sm: '/media/i/s/96.png', md: null, lg: null } };
+    const sponsored = { ...base, sponsor: { name: 'Sample Sponsor', url: 'https://example.com', logo } };
+
+    expect(toInteractionCard(sponsored as never).sponsor).toEqual({
+      name: 'Sample Sponsor',
+      url: 'https://example.com',
+      logo: { blurHash: null, urls: logo.urls },
+    });
+    expect(toInteractionCard(base as never).sponsor).toBeNull();
   });
 
   it('goes after the 6th story, and never beside a full-card ad', () => {

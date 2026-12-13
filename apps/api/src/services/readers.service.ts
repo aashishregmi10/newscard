@@ -11,12 +11,19 @@ import { loadEnv } from '../config/index.js';
  *
  * ── What is kept ────────────────────────────────────────────────────────────
  *
- * Google's account number for the reader (`sub`), and only as an HMAC under a
+ * Google's account number for the reader (`sub`), only as an HMAC under a
  * server secret: the same account always maps to the same reader, so it gets
- * one vote, but the stored value cannot be turned back into an account or
- * matched against anyone else's data. No name, no email, no photo. The app
- * shows the reader their own name from the sign-in on the phone; it never
- * comes here.
+ * one vote, and the stored value cannot be turned back into the account.
+ *
+ * And, since 12 Oct 2026 (the newsroom's decision, so the editorial site can
+ * show who has an account), the name on the Google account and its email —
+ * the email only when Google has verified it. Refreshed at each sign-in;
+ * gone with the account (deleteReader). No photo. The privacy policy, the
+ * app's sign-in words and the Play Data safety answers say exactly this.
+ *
+ * Never kept against a name: which candidate anyone voted for, or how they
+ * rated. The answers carry only the reader id, and the editorial site shows
+ * a reader how many polls they answered, never what they chose.
  *
  * ── The session ─────────────────────────────────────────────────────────────
  *
@@ -38,8 +45,15 @@ declare global {
 const log = createLogger({ service: 'readers' });
 const SESSION_DAYS = 180;
 
-/** What a verified Google ID token tells us that we use: the account number. */
-export type GoogleVerifier = (idToken: string, audiences: string[]) => Promise<{ sub: string }>;
+/** What a verified Google ID token tells us that we keep. */
+export interface GoogleAccount {
+  sub: string;
+  name?: string | null;
+  /** Only when Google says it is verified. */
+  email?: string | null;
+}
+
+export type GoogleVerifier = (idToken: string, audiences: string[]) => Promise<GoogleAccount>;
 
 let googleClient: OAuth2Client | null = null;
 
@@ -51,7 +65,11 @@ const verifyWithGoogle: GoogleVerifier = async (idToken, audiences) => {
   if (payload.iss !== 'accounts.google.com' && payload.iss !== 'https://accounts.google.com') {
     throw new Error('The token was not issued by Google.');
   }
-  return { sub: payload.sub };
+  return {
+    sub: payload.sub,
+    name: payload.name ?? null,
+    email: payload.email_verified === true ? (payload.email ?? null) : null,
+  };
 };
 
 let verifier: GoogleVerifier = verifyWithGoogle;
@@ -78,8 +96,11 @@ function readerKey(): string {
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
-/** The stored form of the account a Google ID token names, once Google has confirmed it. */
-async function verifiedSubHash(idToken: string): Promise<string> {
+/** The account a Google ID token names, once Google has confirmed it: its stored
+ *  form, and the name and email to keep with it. */
+async function verifiedAccount(
+  idToken: string,
+): Promise<{ subHash: string; name: string | null; email: string | null }> {
   const audiences = loadEnv()
     .GOOGLE_WEB_CLIENT_ID.split(',')
     .map((s) => s.trim())
@@ -88,14 +109,16 @@ async function verifiedSubHash(idToken: string): Promise<string> {
     throw new AppError('INTERNAL', 'Google sign-in is not set up on the server yet (GOOGLE_WEB_CLIENT_ID).');
   }
 
-  let sub: string;
+  let account: GoogleAccount;
   try {
-    ({ sub } = await verifier(idToken, audiences));
+    account = await verifier(idToken, audiences);
   } catch (e) {
     log.info('google sign-in refused', { reason: e instanceof Error ? e.message : String(e) });
     throw new AppError('UNAUTHENTICATED', 'Google did not confirm that sign-in. Please try again.');
   }
-  return createHmac('sha256', readerKey()).update(`google:${sub}`).digest('hex');
+  const name = account.name?.trim().slice(0, 200) || null;
+  const email = account.email?.trim().toLowerCase().slice(0, 320) || null;
+  return { subHash: createHmac('sha256', readerKey()).update(`google:${account.sub}`).digest('hex'), name, email };
 }
 
 /** Verify a Google ID token and start a session. */
@@ -104,11 +127,13 @@ export async function signInWithGoogle(
   db: Db = getDb(),
   now = new Date(),
 ): Promise<{ token: string; expiresAt: Date }> {
-  const subHash = await verifiedSubHash(idToken);
+  const { subHash, name, email } = await verifiedAccount(idToken);
   const c = interactionCollections(db);
+  /* A token without them (scopes not granted) leaves what was kept before. */
+  const profile = { ...(name !== null && { name }), ...(email !== null && { email }) };
   const reader = await c.readers.findOneAndUpdate(
     { subHash },
-    { $setOnInsert: { subHash, createdAt: now }, $set: { lastSeenAt: now } },
+    { $setOnInsert: { subHash, createdAt: now }, $set: { lastSeenAt: now, ...profile } },
     { upsert: true, returnDocument: 'after' },
   );
   if (!reader) throw new AppError('INTERNAL', 'Could not record the sign-in.');
@@ -189,12 +214,13 @@ export async function deleteReader(readerId: ObjectId, db: Db = getDb()): Promis
 
 /**
  * From the web, where there is no session: the person signs in with Google on
- * the deletion page, and that token names the account. Nothing else could —
- * the server keeps no email to look anyone up by. An account that was never
- * here is not created, only reported as not found.
+ * the deletion page, and that token names the account: only Google can say
+ * the person deleting is the account's owner, so the kept email is not used to
+ * look anyone up. An account that was never here is not created, only
+ * reported as not found.
  */
 export async function deleteReaderByGoogle(idToken: string, db: Db = getDb()): Promise<DeletedReader> {
-  const subHash = await verifiedSubHash(idToken);
+  const { subHash } = await verifiedAccount(idToken);
   const reader = await interactionCollections(db).readers.findOne({ subHash }, { projection: { _id: 1 } });
   if (!reader) return { deleted: false, votes: 0, ratings: 0, sessions: 0 };
   return deleteReader(reader._id, db);

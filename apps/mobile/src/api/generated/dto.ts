@@ -52,6 +52,7 @@ export interface ArticleCardDto {
       lg: string | null;
     };
   } | null;
+  translatedFrom?: "ne" | "en" | null;
 }
 
 /** A sponsored card. Discriminated from editorial on `kind`. */
@@ -149,6 +150,18 @@ export interface InteractionCardDto {
   title: string;
   options: InteractionOptionDto[];
   closesAt: string | null;
+  sponsor?: {
+    name: string;
+    url: string | null;
+    logo: {
+      blurHash: string | null;
+      urls: {
+        sm: string | null;
+        md: string | null;
+        lg: string | null;
+      };
+    } | null;
+  } | null;
 }
 
 /** Results in option order: votes and percent for a vote, ratings and average for a rating. */

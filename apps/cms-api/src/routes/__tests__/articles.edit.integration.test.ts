@@ -140,6 +140,42 @@ beforeEach(async () => {
   } as never);
 });
 
+describe('moving a draft to another section', () => {
+  beforeEach(async () => {
+    await getDb().collection('categories').deleteMany({ slug: { $in: ['nepal', 'sports'] } });
+    await getDb().collection('categories').insertMany([
+      { slug: 'nepal', label: { ne: 'नेपाल', en: 'Nepal' }, order: 20, isActive: true },
+      { slug: 'sports', label: { ne: 'खेलकुद', en: 'Sports' }, order: 60, isActive: true },
+    ]);
+  });
+
+  it('moves the section and the copies of it the story carries', async () => {
+    const id = await insertArticle('draft');
+    const r = await patch(`/api/cms/articles/${id}`, adminCookie).send({ categorySlug: 'sports' });
+    expect(r.status).toBe(200);
+
+    const sports = await getDb().collection('categories').findOne({ slug: 'sports' });
+    const after = await collections(getDb()).articles.findOne({ _id: id });
+    expect(after).toMatchObject({ categorySlug: 'sports', categoryLabel: { ne: 'खेलकुद', en: 'Sports' } });
+    expect(String(after!.categoryId)).toBe(String(sports!._id));
+  });
+
+  it('refuses a section that does not exist, and Top Stories, which is not one', async () => {
+    const id = await insertArticle('draft');
+    for (const categorySlug of ['no-such-section', 'top']) {
+      const r = await patch(`/api/cms/articles/${id}`, adminCookie).send({ categorySlug });
+      expect(r.status).toBe(422);
+    }
+    expect((await collections(getDb()).articles.findOne({ _id: id }))!.categorySlug).toBe('nepal');
+  });
+
+  it('is not how a live story moves', async () => {
+    const id = await insertArticle('published');
+    const r = await patch(`/api/cms/articles/${id}`, adminCookie).send({ categorySlug: 'sports' });
+    expect(r.status).toBe(409);
+  });
+});
+
 describe('editing a live story', () => {
   it('saves the change, stamps the time and keeps the reason', async () => {
     const id = await insertArticle('published');

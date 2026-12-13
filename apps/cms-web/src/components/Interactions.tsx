@@ -3,6 +3,7 @@ import {
   type InteractionOptionData,
   type InteractionResultsData,
   type InteractionRow,
+  type InteractionSponsorData,
   type InteractionTabName,
   type InteractionType,
 } from '../api';
@@ -10,7 +11,7 @@ import { useResource } from '../hooks/useResource';
 import { crumbs } from '../lib/crumbs';
 import { countOf, dateTime } from '../lib/format';
 import { mediaUrl } from '../lib/media';
-import { INTERACTIONS_PER_PAGE, Routes, type InteractionTab } from '../nav';
+import { INTERACTIONS_PER_PAGE, Routes, type InteractionKind, type InteractionTab } from '../nav';
 import { navigate } from '../useRoute';
 import {
   Badge,
@@ -55,6 +56,12 @@ const PHASE_LOOK: Record<InteractionRow['phase'], { label: string; tone: BadgeTo
 
 export const TYPE_LABEL: Record<InteractionType, string> = { vote: 'Vote', rating: 'Rating' };
 export const TYPE_ICON: Record<InteractionType, IconName> = { vote: 'layers', rating: 'star' };
+
+/** Voting and Rating, as their screens and buttons name them. */
+export const KIND_WORDS: Record<InteractionType, { screen: string; one: string; make: string }> = {
+  vote: { screen: 'Voting', one: 'vote', make: 'New vote' },
+  rating: { screen: 'Rating', one: 'rating', make: 'New rating' },
+};
 
 type Option = Pick<InteractionOptionData, 'name' | 'detail' | 'image'> & { id?: string };
 
@@ -250,14 +257,19 @@ export function PhonePreview({
   title,
   options,
   results,
+  sponsor = null,
 }: {
   type: InteractionType;
   language: 'ne' | 'en';
   title: string;
   options: readonly Option[];
   results: InteractionResultsData | null;
+  /** "Sponsored by" under the kicker, as the app draws it. */
+  sponsor?: InteractionSponsorData | null;
 }) {
   const ne = language === 'ne';
+  const sponsorName = sponsor?.name.trim() ?? '';
+  const sponsorLogo = mediaUrl(sponsor?.logo?.urls.sm ?? sponsor?.logo?.urls.md ?? null);
   const voteShown = type === 'vote' && results?.type === 'vote';
   const rated = type === 'rating' && results?.type === 'rating';
   const photos = options.some((o) => o.image !== null);
@@ -279,6 +291,18 @@ export function PhonePreview({
           {type === 'vote' ? (ne ? 'मतदान' : 'Vote') : ne ? 'रेटिङ' : 'Rate'}
         </span>
       </div>
+      {sponsor !== null && sponsorName !== '' && (
+        <div className="ix-phone-sponsor">
+          {sponsorLogo !== null ? (
+            <img src={sponsorLogo} alt="" />
+          ) : (
+            <span className="ix-phone-sponsor-initial">{Array.from(sponsorName)[0]!.toLocaleUpperCase()}</span>
+          )}
+          <span className="ix-phone-sponsor-label">{ne ? 'प्रायोजक' : 'Sponsored by'}</span>
+          <strong>{sponsorName}</strong>
+          {sponsor.url !== null && <Icon name="externalLink" />}
+        </div>
+      )}
       <p className="ix-phone-title">{title.trim() || (ne ? 'प्रश्न' : 'Your question')}</p>
       {hint !== null && <p className="ix-phone-hint">{hint}</p>}
 
@@ -423,11 +447,13 @@ function footOf(row: InteractionRow): string {
   return parts.join(' · ');
 }
 
-export function Interactions({ tab, page }: { tab: InteractionTab; page: number }) {
+/** Voting or Rating: one kind's list, with its own tabs, counts and New button. */
+export function Interactions({ kind, tab, page }: { kind: InteractionKind; tab: InteractionTab; page: number }) {
+  const words = KIND_WORDS[kind];
   const list = useResource<ListData>(
-    (signal) => api.interactions(tab, page, signal),
-    `interactions:${tab}:${page}`,
-    'Could not load the Interactions.',
+    (signal) => api.interactions(kind, tab, page, signal),
+    `interactions:${kind}:${tab}:${page}`,
+    `Could not load the ${words.one}s.`,
   );
 
   const counts = list.data?.counts;
@@ -439,15 +465,15 @@ export function Interactions({ tab, page }: { tab: InteractionTab; page: number 
 
   return (
     <div className="page">
-      <h1 className="sr-only">Interactions</h1>
+      <h1 className="sr-only">{words.screen}</h1>
       <div className="detail-bar">
-        <Breadcrumbs items={crumbs({ label: 'Interactions' })} showBack={false} />
+        <Breadcrumbs items={crumbs({ label: 'Interactions' }, { label: words.screen })} showBack={false} />
         <div className="detail-bar-actions">
           <Button size="sm" icon="refresh" onClick={list.reload}>
             Refresh
           </Button>
-          <Button variant="primary" icon="plus" onClick={() => navigate(Routes.interactionNew())}>
-            New Interaction
+          <Button variant="primary" icon="plus" onClick={() => navigate(Routes.interactionNew(kind))}>
+            {words.make}
           </Button>
         </div>
       </div>
@@ -466,9 +492,9 @@ export function Interactions({ tab, page }: { tab: InteractionTab; page: number 
       <Tabs
         tabs={tabs}
         value={tab}
-        onChange={(next) => navigate(Routes.interactions({ tab: next }))}
+        onChange={(next) => navigate(Routes.interactions({ kind, tab: next }))}
         idBase="interactions"
-        aria-label="Filter Interactions"
+        aria-label={`Filter ${words.one}s`}
       />
 
       <TabPanel value={tab} current={tab} idBase="interactions">
@@ -476,17 +502,23 @@ export function Interactions({ tab, page }: { tab: InteractionTab; page: number 
           list.error === null && <ListSkeleton />
         ) : list.data.items.length === 0 ? (
           <EmptyState
-            icon="star"
-            title={tab === 'live' ? 'Nothing is live' : tab === 'drafts' ? 'No drafts' : 'Nothing has closed yet'}
+            icon={TYPE_ICON[kind]}
+            title={
+              tab === 'live'
+                ? `No ${words.one} is live`
+                : tab === 'drafts'
+                  ? `No ${words.one} drafts`
+                  : `No ${words.one} has closed yet`
+            }
             action={
-              <Button variant="primary" icon="plus" onClick={() => navigate(Routes.interactionNew())}>
-                New Interaction
+              <Button variant="primary" icon="plus" onClick={() => navigate(Routes.interactionNew(kind))}>
+                {words.make}
               </Button>
             }
           >
-            A vote asks readers to pick one — of up to four photos, or six names. A rating asks a question
-            and lets readers give the options they know, up to six, one to five stars. Both appear as cards
-            in the app’s feed.
+            {kind === 'vote'
+              ? 'A vote asks readers to pick one — of up to four photos, or six names. It appears as a card in the app’s feed, and readers see the shares once they have voted.'
+              : 'A rating asks a question and lets readers give the options they know, up to six, one to five stars. It appears as a card in the app’s feed, and readers see the averages once they have rated.'}
           </EmptyState>
         ) : (
           <>
@@ -503,7 +535,7 @@ export function Interactions({ tab, page }: { tab: InteractionTab; page: number 
                       <button
                         type="button"
                         className="ix-row-title"
-                        onClick={() => navigate(Routes.interaction(row.id))}
+                        onClick={() => navigate(Routes.interaction(row.id, row.type))}
                         lang={row.language}
                       >
                         {row.title}
@@ -517,7 +549,7 @@ export function Interactions({ tab, page }: { tab: InteractionTab; page: number 
                           size="sm"
                           icon="pencil"
                           aria-label={`Open “${row.title}”`}
-                          onClick={() => navigate(Routes.interaction(row.id))}
+                          onClick={() => navigate(Routes.interaction(row.id, row.type))}
                         >
                           Open
                         </Button>
@@ -541,7 +573,8 @@ export function Interactions({ tab, page }: { tab: InteractionTab; page: number 
 
                     <p className="ix-row-foot">
                       {row.status === 'draft' ? `${row.options.length} ${row.type === 'vote' ? 'candidates' : 'options'} · not published` : footOf(row)}
-                      {row.categorySlug !== null && ` · ${row.categorySlug}`}
+                      {row.categorySlugs.length > 0 && ` · ${row.categorySlugs.join(', ')}`}
+                      {row.sponsor !== null && ` · Sponsored by ${row.sponsor.name}`}
                     </p>
                   </li>
                 );
@@ -552,8 +585,8 @@ export function Interactions({ tab, page }: { tab: InteractionTab; page: number 
               page={page}
               perPage={INTERACTIONS_PER_PAGE}
               total={list.data.total}
-              onPageChange={(next) => navigate(Routes.interactions({ tab, page: next }))}
-              noun="Interaction"
+              onPageChange={(next) => navigate(Routes.interactions({ kind, tab, page: next }))}
+              noun={words.one}
             />
           </>
         )}

@@ -39,13 +39,25 @@ interface RailSection {
   icon: IconName;
 }
 
+/** A heading that opens onto sections of its own — Interactions: Voting and Rating. */
+interface RailGroup {
+  group: string;
+  label: string;
+  icon: IconName;
+  children: readonly RailSection[];
+}
+
+type RailEntry = RailSection | RailGroup;
+
+const isGroup = (e: RailEntry): e is RailGroup => 'group' in e;
+
 /*
  * The rail always links to a section's default view — page one, unfiltered.
  * Remembering where you were in a list and returning you there sounds helpful
  * and is not: clicking "Queue" after working elsewhere and landing on page
  * four of a filter you set an hour ago reads as a broken link.
  */
-const SECTIONS: readonly RailSection[] = [
+const SECTIONS: readonly RailEntry[] = [
   { section: 'queue', route: Routes.queue(), label: 'Queue', icon: 'inbox' },
   /* Triage sits directly under the queue because that is where it leads:
      promoting a lead creates a draft and drops the editor into the composer. */
@@ -56,15 +68,84 @@ const SECTIONS: readonly RailSection[] = [
   { section: 'shorts', route: Routes.shorts(), label: 'Shorts', icon: 'video' },
   { section: 'sources', route: Routes.sources(), label: 'Publishers', icon: 'newspaper' },
   { section: 'ads', route: Routes.ads(), label: 'Advertising', icon: 'megaphone' },
-  /* Ratings and votes readers answer in the feed. */
-  { section: 'interactions', route: Routes.interactions(), label: 'Interactions', icon: 'star' },
+  /* Votes and ratings readers answer in the feed: one heading, opening onto a
+     screen for each, because each has its own list, form and results. */
+  {
+    group: 'interactions',
+    label: 'Interactions',
+    icon: 'zap',
+    children: [
+      { section: 'votes', route: Routes.interactions({ kind: 'vote' }), label: 'Voting', icon: 'layers' },
+      { section: 'ratings', route: Routes.interactions({ kind: 'rating' }), label: 'Rating', icon: 'star' },
+    ],
+  },
   {
     section: 'notifications',
     route: Routes.notifications(),
     label: 'Notifications',
     icon: 'bell',
   },
+  /* The readers who have signed in with Google. */
+  { section: 'users', route: Routes.users(), label: 'Users', icon: 'users' },
 ];
+
+function RailLink({ item, isCurrent, count }: { item: RailSection; isCurrent: boolean; count: number | null }) {
+  return (
+    <a className="rail-item" href={routeToHash(item.route)} aria-current={isCurrent ? 'page' : undefined}>
+      <Icon name={item.icon} className="rail-icon" />
+      <span className="rail-label">{item.label}</span>
+      {count !== null && count > 0 && (
+        <span className="rail-count">
+          {count}
+          {/* The digit alone is ambiguous once the label is hidden
+              at narrow widths, so the meaning is carried in text
+              that is always there for a screen reader. */}
+          <span className="sr-only"> waiting</span>
+        </span>
+      )}
+    </a>
+  );
+}
+
+/**
+ * A heading with a dropdown arrow, and its sections beneath when open. Open
+ * by itself while one of its sections is the screen, so where you are is never
+ * folded away; otherwise it stays as the editor left it.
+ */
+function RailGroupItem({ group, section }: { group: RailGroup; section: Section }) {
+  const holdsCurrent = group.children.some((c) => c.section === section);
+  const [open, setOpen] = useState(holdsCurrent);
+  useEffect(() => {
+    if (holdsCurrent) setOpen(true);
+  }, [holdsCurrent]);
+  const listId = `rail-group-${group.group}`;
+
+  return (
+    <li>
+      <button
+        type="button"
+        className="rail-item rail-group"
+        aria-expanded={open}
+        aria-controls={listId}
+        data-holds-current={holdsCurrent || undefined}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Icon name={group.icon} className="rail-icon" />
+        <span className="rail-label">{group.label}</span>
+        <Icon name="chevronDown" className="rail-chevron" />
+      </button>
+      {open && (
+        <ul id={listId} className="rail-subnav">
+          {group.children.map((item) => (
+            <li key={item.section}>
+              <RailLink item={item} isCurrent={item.section === section} count={null} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
 
 interface AppShellProps {
   staff: Staff;
@@ -127,7 +208,7 @@ export function AppShell({
     el.focus({ preventScroll: true });
   }, [routeKey]);
 
-  const current = SECTIONS.find((s) => s.section === section);
+  const current = SECTIONS.flatMap((e) => (isGroup(e) ? e.children : [e])).find((s) => s.section === section);
 
   return (
     <div className="app">
@@ -141,32 +222,19 @@ export function AppShell({
         </div>
 
         <ul className="rail-nav">
-          {SECTIONS.map((item) => {
-            const isCurrent = item.section === section;
-            const count = item.section === 'queue' ? queueCount : null;
-
-            return (
-              <li key={item.section}>
-                <a
-                  className="rail-item"
-                  href={routeToHash(item.route)}
-                  aria-current={isCurrent ? 'page' : undefined}
-                >
-                  <Icon name={item.icon} className="rail-icon" />
-                  <span className="rail-label">{item.label}</span>
-                  {count !== null && count > 0 && (
-                    <span className="rail-count">
-                      {count}
-                      {/* The digit alone is ambiguous once the label is hidden
-                          at narrow widths, so the meaning is carried in text
-                          that is always there for a screen reader. */}
-                      <span className="sr-only"> waiting</span>
-                    </span>
-                  )}
-                </a>
+          {SECTIONS.map((entry) =>
+            isGroup(entry) ? (
+              <RailGroupItem key={entry.group} group={entry} section={section} />
+            ) : (
+              <li key={entry.section}>
+                <RailLink
+                  item={entry}
+                  isCurrent={entry.section === section}
+                  count={entry.section === 'queue' ? queueCount : null}
+                />
               </li>
-            );
-          })}
+            ),
+          )}
         </ul>
       </nav>
 

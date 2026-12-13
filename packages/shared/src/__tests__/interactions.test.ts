@@ -85,6 +85,34 @@ describe('interactionProblems', () => {
   });
 });
 
+describe('a sponsor', () => {
+  const sponsored = (name: string, url: string | null = null) => vote({ sponsor: { name, url } });
+
+  it('passes with a name, with or without a secure link — and is not needed at all', () => {
+    expect(interactionProblems(sponsored('नमुना प्रायोजक'))).toEqual([]);
+    expect(interactionProblems(sponsored('Sample Sponsor', 'https://example.com/offer'))).toEqual([]);
+    expect(interactionProblems(vote({ sponsor: null }))).toEqual([]);
+  });
+
+  it('wants a name that fits the label', () => {
+    expect(interactionProblems(sponsored('  ')).map((p) => p.field)).toEqual(['sponsor.name']);
+    expect(interactionProblems(sponsored('x'.repeat(41))).map((p) => p.field)).toEqual(['sponsor.name']);
+  });
+
+  it('wants only the name, since the card already says "Sponsored by"', () => {
+    for (const name of ['Sponsored by Sample Co', 'sponsored  by Sample Co', 'प्रायोजक नमुना']) {
+      expect(interactionProblems(sponsored(name)).map((p) => p.field)).toEqual(['sponsor.name']);
+    }
+    expect(interactionProblems(sponsored('Sponsorship Sample Co'))).toEqual([]);
+  });
+
+  it('links only to an https:// page', () => {
+    for (const url of ['http://example.com', 'example.com', 'https://localhost', 'javascript:alert(1)']) {
+      expect(interactionProblems(sponsored('Sample Sponsor', url)).map((p) => p.field)).toEqual(['sponsor.url']);
+    }
+  });
+});
+
 describe('interactionSlotsForPage', () => {
   it('puts the first after the 6th story, then every 12th, counting across pages', () => {
     expect(interactionSlotsForPage(20, 0, [])).toEqual([5, 17]);

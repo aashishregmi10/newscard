@@ -8,6 +8,7 @@ import {
   getDb,
   interactionCollections,
   interactionPhase,
+  interactionSections,
   type InteractionDoc,
 } from '@saar/db';
 import { AppError, interactionProblems } from '@saar/shared';
@@ -43,6 +44,8 @@ const TABS = ['live', 'drafts', 'closed'] as const;
 const ListQuery = z.object({
   tab: z.enum(TABS).default('live'),
   page: z.coerce.number().int().min(1).default(1),
+  /** Voting and Rating are separate screens: each lists, and counts, its own kind. */
+  type: z.enum(['vote', 'rating']).optional(),
 });
 
 const LivePatch = z.object({ closesAt: z.string().datetime({ offset: true }).nullable() }).strict();
@@ -64,9 +67,10 @@ async function toRow(d: InteractionDoc, now: Date) {
     status: d.status,
     phase: interactionPhase(d, now),
     language: d.language,
-    categorySlug: d.categorySlug,
+    categorySlugs: interactionSections(d),
     title: d.title,
     options: d.options,
+    sponsor: d.sponsor ?? null,
     opensAt: iso(d.opensAt),
     closesAt: iso(d.closesAt),
     publishedAt: iso(d.publishedAt),
@@ -99,16 +103,25 @@ async function prepare(body: unknown) {
     options: v.options.map((o) => ({ name: o.name, detail: o.detail, image: o.image })),
     opensAt: v.opensAt,
     closesAt: v.closesAt,
+    sponsor: v.sponsor,
   });
   if (problems.length > 0) {
     throw new AppError('VALIDATION_FAILED', problems[0]!.message, { problems });
   }
 
-  if (v.categorySlug !== null) {
-    const category = await collections(getDb()).categories.findOne({ slug: v.categorySlug });
-    if (!category) {
-      throw new AppError('VALIDATION_FAILED', `No such section: ${v.categorySlug}.`, {
-        problems: [{ field: 'categorySlug', message: 'No such section.' }],
+  /* Any number of sections, each a real one; none is the top feed only. */
+  const categorySlugs = [
+    ...new Set(v.categorySlugs ?? (v.categorySlug != null ? [v.categorySlug] : [])),
+  ];
+  if (categorySlugs.length > 0) {
+    const found = await collections(getDb())
+      .categories.find({ slug: { $in: categorySlugs } })
+      .project<{ slug: string }>({ slug: 1 })
+      .toArray();
+    const missing = categorySlugs.filter((s) => !found.some((c) => c.slug === s));
+    if (missing.length > 0) {
+      throw new AppError('VALIDATION_FAILED', `No such section: ${missing.join(', ')}.`, {
+        problems: [{ field: 'categorySlugs', message: 'No such section.' }],
       });
     }
   }
@@ -129,14 +142,27 @@ async function prepare(body: unknown) {
     };
   });
 
+  const sponsorUrl = v.sponsor?.url?.trim() ?? '';
+  const sponsor =
+    v.sponsor === null
+      ? null
+      : {
+          name: v.sponsor.name.trim().replace(/\s+/g, ' '),
+          url: sponsorUrl === '' ? null : sponsorUrl,
+          logo: v.sponsor.logo,
+        };
+
   return {
     type: v.type,
     language: v.language,
-    categorySlug: v.categorySlug,
+    categorySlugs,
+    /* The one-section field of before 10 Oct 2026, cleared so the two never disagree. */
+    categorySlug: null,
     title: v.title.trim().replace(/\s+/g, ' '),
     options,
     opensAt: v.opensAt === null ? null : new Date(v.opensAt),
     closesAt: v.closesAt === null ? null : new Date(v.closesAt),
+    sponsor,
   };
 }
 
@@ -148,29 +174,30 @@ async function findOr404(idParam: unknown): Promise<InteractionDoc> {
   return doc;
 }
 
-/** GET /cms/interactions?tab=live|drafts|closed&page= — with results and tab counts. */
+/** GET /cms/interactions?tab=live|drafts|closed&page=&type=vote|rating — with results and tab counts. */
 interactionRoutes.get(
   '/cms/interactions',
   asyncRoute(async (req, res) => {
     const parsed = ListQuery.safeParse(req.query);
     if (!parsed.success) throw new AppError('BAD_REQUEST', 'Unknown tab.');
-    const { tab, page } = parsed.data;
+    const { tab, page, type } = parsed.data;
     const now = new Date();
     const { interactions } = interactionCollections(getDb());
+    const filter = (t: (typeof TABS)[number]) => (type === undefined ? tabFilter(t, now) : { ...tabFilter(t, now), type });
 
     const sort: Record<string, 1 | -1> =
       tab === 'drafts' ? { updatedAt: -1, _id: -1 } : tab === 'closed' ? { closesAt: -1, closedAt: -1, _id: -1 } : { opensAt: -1, _id: -1 };
     const [total, docs, live, drafts, closed] = await Promise.all([
-      interactions.countDocuments(tabFilter(tab, now)),
+      interactions.countDocuments(filter(tab)),
       interactions
-        .find(tabFilter(tab, now))
+        .find(filter(tab))
         .sort(sort)
         .skip((page - 1) * PER_PAGE)
         .limit(PER_PAGE)
         .toArray(),
-      interactions.countDocuments(tabFilter('live', now)),
-      interactions.countDocuments(tabFilter('drafts', now)),
-      interactions.countDocuments(tabFilter('closed', now)),
+      interactions.countDocuments(filter('live')),
+      interactions.countDocuments(filter('drafts')),
+      interactions.countDocuments(filter('closed')),
     ]);
 
     res.json({
@@ -214,7 +241,7 @@ interactionRoutes.post(
       actorId: req.staff!.staffId,
       actorEmail: req.staff!.email,
       before: null,
-      after: { type: fields.type, title: fields.title, options: fields.options.length },
+      after: { type: fields.type, title: fields.title, options: fields.options.length, sponsor: fields.sponsor?.name ?? null },
       ip: req.ip ?? null,
     });
 
@@ -271,8 +298,18 @@ interactionRoutes.patch(
       entityId: String(before._id),
       actorId: req.staff!.staffId,
       actorEmail: req.staff!.email,
-      before: { title: before.title, options: before.options.length, closesAt: iso(before.closesAt) },
-      after: { title: after.title, options: after.options.length, closesAt: iso(after.closesAt) },
+      before: {
+        title: before.title,
+        options: before.options.length,
+        closesAt: iso(before.closesAt),
+        sponsor: before.sponsor?.name ?? null,
+      },
+      after: {
+        title: after.title,
+        options: after.options.length,
+        closesAt: iso(after.closesAt),
+        sponsor: after.sponsor?.name ?? null,
+      },
       ip: req.ip ?? null,
     });
 
@@ -294,6 +331,7 @@ interactionRoutes.post(
       options: doc.options,
       opensAt: iso(doc.opensAt),
       closesAt: iso(doc.closesAt),
+      sponsor: doc.sponsor ?? null,
     });
     if (problems.length > 0) throw new AppError('VALIDATION_FAILED', problems[0]!.message, { problems });
 

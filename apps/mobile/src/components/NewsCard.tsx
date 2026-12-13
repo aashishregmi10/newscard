@@ -1,4 +1,5 @@
 import { View, Text, StyleSheet, Pressable, Share, Animated } from 'react-native';
+import { shareMessage, stripText } from '../lib/translation';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useCallback, useMemo, useRef, useState, memo } from 'react';
@@ -110,6 +111,9 @@ function NewsCardInner({
     .filter(Boolean)
     .join('  ·  ');
 
+  /* An English version of a Nepali story says so, and that the link is to a Nepali page. */
+  const strip = stripText(card);
+
   const openArticle = () => {
     // Reported before the browser takes over: once the app is in the
     // background a queued event may never be sent.
@@ -192,9 +196,7 @@ function NewsCardInner({
             onPress={() => {
               // Attribution travels with the share — the source name is part of
               // the payload, not something the recipient has to guess.
-              void Share.share({
-                message: `${card.headline}\n\n${card.summary}\n\nSource: ${card.source.name}\n${card.publisherUrl}`,
-              });
+              void Share.share({ message: shareMessage(card) });
             }}
             hitSlop={12}
             accessibilityRole="button"
@@ -278,15 +280,20 @@ function NewsCardInner({
         onLayout={onStripLayout}
         onPress={openArticle}
         accessibilityRole="link"
+        accessibilityLabel={strip.note ? `${strip.note}. ${strip.cta}` : strip.cta}
       >
-        {card.pullQuote ? (
+        {strip.note ? (
+          <Text style={[styles.pullQuote, { color: theme.stripText }]} numberOfLines={1}>
+            {strip.note}
+          </Text>
+        ) : card.pullQuote ? (
           <Text style={[styles.pullQuote, { color: theme.stripText }]} numberOfLines={1}>
             {card.pullQuote}
           </Text>
         ) : null}
         <View style={styles.stripRow}>
           <Text style={[styles.stripCta, { color: theme.stripText }]}>
-            {card.language === 'ne' ? 'पूरा समाचार पढ्नुहोस्' : 'Read the full story'}
+            {strip.cta}
           </Text>
           <MaterialCommunityIcons name="chevron-right" size={20} color={theme.stripText} />
         </View>

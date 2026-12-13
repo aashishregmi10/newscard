@@ -18,5 +18,5 @@ export const SITE = {
     privacy: 'privacy@example.invalid',
   },
   /** When the Privacy Policy and Terms last changed. */
-  policyDate: '7 October 2026',
+  policyDate: '1 November 2026',
 } as const;

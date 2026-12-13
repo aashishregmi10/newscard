@@ -14,8 +14,8 @@ import { SaarLogo } from './SaarMark';
  * Offered once, after the language choice, and from Settings after that.
  * Never required: every story reads without an account, so "Not now" is on
  * the screen as plainly as the button. Signing in is for votes and ratings,
- * and the screen says what is — and is not — kept, before anyone taps: an
- * anonymous number from Google, never a name or an email (see
+ * and the screen says what is kept before anyone taps: since 12 Oct 2026 the
+ * account's name and email, with the account, until it is deleted (see
  * src/lib/googleSignIn.ts and the server's readers service).
  */
 
@@ -25,7 +25,7 @@ const COPY = {
     sub: 'Google खाताबाट साइन इन गर्नुहोस्',
     perks: [
       { icon: 'poll', text: 'मतदान र रेटिङमा भाग लिनुहोस्' },
-      { icon: 'shield-check-outline', text: 'तपाईंको नाम वा इमेल हामी राख्दैनौं' },
+      { icon: 'shield-check-outline', text: 'नाम र इमेल खातासँगै मात्र राखिन्छ — जुनसुकै बेला मेटाउन सकिन्छ' },
       { icon: 'newspaper-variant-outline', text: 'समाचार पढ्न साइन इन चाहिँदैन' },
     ],
     google: 'Google बाट साइन इन गर्नुहोस्',
@@ -41,7 +41,7 @@ const COPY = {
     sub: 'Sign in with your Google account',
     perks: [
       { icon: 'poll', text: 'Take part in votes and ratings' },
-      { icon: 'shield-check-outline', text: 'We never keep your name or email' },
+      { icon: 'shield-check-outline', text: 'Your name and email stay with your account — delete it any time' },
       { icon: 'newspaper-variant-outline', text: 'Reading needs no sign-in' },
     ],
     google: 'Sign in with Google',

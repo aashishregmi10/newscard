@@ -123,6 +123,12 @@ export const AD_TABS = ['running', 'scheduled', 'paused', 'finished', 'draft'] a
 export const INTERACTION_TABS = ['live', 'drafts', 'closed'] as const;
 export type InteractionTab = (typeof INTERACTION_TABS)[number];
 
+/** Voting and Rating: the two kinds of Interaction, each with its own screens. */
+export type InteractionKind = 'vote' | 'rating';
+
+/** How each kind is spelt in an address: #/interactions/votes, #/interactions/ratings. */
+const KIND_PATH: Record<InteractionKind, string> = { vote: 'votes', rating: 'ratings' };
+
 /** Ten, like the other lists: each row is a whole card. Matches the server's page. */
 export const INTERACTIONS_PER_PAGE: PerPage = 10;
 export type AdTab = (typeof AD_TABS)[number];
@@ -190,9 +196,9 @@ export type Route =
   | { name: 'adNew' }
   | { name: 'ad'; id: string }
   | { name: 'advertisers' }
-  | { name: 'interactions'; tab: InteractionTab; page: number }
-  | { name: 'interactionNew' }
-  | { name: 'interaction'; id: string }
+  | { name: 'interactions'; kind: InteractionKind; tab: InteractionTab; page: number }
+  | { name: 'interactionNew'; kind: InteractionKind }
+  | { name: 'interaction'; kind: InteractionKind; id: string }
   | { name: 'shortNew' }
   | { name: 'sources'; tab: LicenceTab; page: number; q: string }
   | { name: 'sourceNew' }
@@ -200,7 +206,9 @@ export type Route =
   | { name: 'published'; tab: PublishedTab; page: number }
   | { name: 'publishedEdit'; id: string }
   | { name: 'leads'; tab: LeadTab; page: number }
-  | { name: 'notifications'; tab: NotifyTab };
+  | { name: 'notifications'; tab: NotifyTab }
+  | { name: 'users'; page: number; q: string }
+  | { name: 'user'; id: string };
 
 /** The top-level sections the rail offers. Every route belongs to one. */
 export type Section =
@@ -210,8 +218,10 @@ export type Section =
   | 'shorts'
   | 'sources'
   | 'ads'
-  | 'interactions'
-  | 'notifications';
+  | 'votes'
+  | 'ratings'
+  | 'notifications'
+  | 'users';
 
 /**
  * Constructors, so a caller never has to remember the defaults.
@@ -251,13 +261,15 @@ export const Routes = {
   adNew: (): Route => ({ name: 'adNew' }),
   ad: (id: string): Route => ({ name: 'ad', id }),
   advertisers: (): Route => ({ name: 'advertisers' }),
-  interactions: (params: { tab?: InteractionTab; page?: number } = {}): Route => ({
+  interactions: (params: { kind?: InteractionKind; tab?: InteractionTab; page?: number } = {}): Route => ({
     name: 'interactions',
+    kind: params.kind ?? 'vote',
     tab: params.tab ?? 'live',
     page: params.page ?? 1,
   }),
-  interactionNew: (): Route => ({ name: 'interactionNew' }),
-  interaction: (id: string): Route => ({ name: 'interaction', id }),
+  interactionNew: (kind: InteractionKind = 'vote'): Route => ({ name: 'interactionNew', kind }),
+  /** The kind is in the address; the page puts it right if a link had it wrong. */
+  interaction: (id: string, kind: InteractionKind = 'vote'): Route => ({ name: 'interaction', kind, id }),
   sources: (params: { tab?: LicenceTab; page?: number; q?: string } = {}): Route => ({
     name: 'sources',
     tab: params.tab ?? 'all',
@@ -278,6 +290,13 @@ export const Routes = {
     page: params.page ?? 1,
   }),
   notifications: (tab: NotifyTab = 'compose'): Route => ({ name: 'notifications', tab }),
+  /** The readers who have signed in with Google. */
+  users: (params: { page?: number; q?: string } = {}): Route => ({
+    name: 'users',
+    page: params.page ?? 1,
+    q: params.q ?? '',
+  }),
+  user: (id: string): Route => ({ name: 'user', id }),
 };
 
 export const DEFAULT_ROUTE: Route = Routes.queue();
@@ -379,16 +398,26 @@ export function parseRoute(hash: string): Route {
     }
   }
 
-  if (section === 'interactions') {
-    return Routes.interactions({ tab: readInteractionTab(query), page: readPage(query) });
-  }
-  /* Before the id branch, as `ads/new` is. */
-  if (section === 'interactions/new') return Routes.interactionNew();
-  if (section.startsWith('interactions/')) {
-    const rest = path.slice('interactions/'.length);
-    if (rest !== '' && !rest.includes('/')) {
-      const id = decodeSegment(rest);
-      if (id !== '') return Routes.interaction(id);
+  /*
+   * Voting and Rating each have a list, a new form, and their Interactions:
+   * #/interactions/votes, #/interactions/ratings/new, #/interactions/votes/<id>.
+   * The addresses from before 10 Oct 2026 — #/interactions, …/new, …/<id> —
+   * still land: on Voting, where an Interaction’s own page puts its kind right.
+   * `new` before the id, as `ads/new` is; one segment, checked before decoding.
+   */
+  if (section === 'interactions' || section.startsWith('interactions/')) {
+    const parts = path.split('/').slice(1);
+    const first = parts[0]?.toLowerCase();
+    const kind: InteractionKind | null = first === 'votes' ? 'vote' : first === 'ratings' ? 'rating' : null;
+    const rest = kind === null ? parts : parts.slice(1);
+    const k = kind ?? 'vote';
+    if (rest.length === 0) {
+      return Routes.interactions({ kind: k, tab: readInteractionTab(query), page: readPage(query) });
+    }
+    if (rest.length === 1) {
+      if (rest[0]!.toLowerCase() === 'new') return Routes.interactionNew(k);
+      const id = decodeSegment(rest[0]!);
+      if (id !== '') return Routes.interaction(id, k);
     }
   }
 
@@ -417,6 +446,15 @@ export function parseRoute(hash: string): Route {
   }
 
   if (section === 'notifications') return Routes.notifications(readNotifyTab(query));
+
+  if (section === 'users') return Routes.users({ page: readPage(query), q: readQuery(query) });
+  if (section.startsWith('users/')) {
+    const rest = path.slice('users/'.length);
+    if (rest !== '' && !rest.includes('/')) {
+      const id = decodeSegment(rest);
+      if (id !== '') return Routes.user(id);
+    }
+  }
 
   if (section.startsWith('queue/')) {
     const rest = path.slice('queue/'.length);
@@ -509,14 +547,14 @@ export function routeToHash(route: Route): string {
     case 'advertisers':
       return '#/ads/advertisers';
     case 'interactions':
-      return withQuery('#/interactions', {
+      return withQuery(`#/interactions/${KIND_PATH[route.kind]}`, {
         tab: route.tab === 'live' ? null : route.tab,
         page: route.page === 1 ? null : String(route.page),
       });
     case 'interactionNew':
-      return '#/interactions/new';
+      return `#/interactions/${KIND_PATH[route.kind]}/new`;
     case 'interaction':
-      return `#/interactions/${encodeURIComponent(route.id)}`;
+      return `#/interactions/${KIND_PATH[route.kind]}/${encodeURIComponent(route.id)}`;
     case 'published':
       return withQuery('#/published', {
         tab: route.tab === 'published' ? null : route.tab,
@@ -531,6 +569,13 @@ export function routeToHash(route: Route): string {
       return withQuery('#/notifications', {
         tab: route.tab === 'compose' ? null : route.tab,
       });
+    case 'users':
+      return withQuery('#/users', {
+        q: route.q === '' ? null : route.q,
+        page: route.page === 1 ? null : String(route.page),
+      });
+    case 'user':
+      return `#/users/${encodeURIComponent(route.id)}`;
   }
 }
 
@@ -574,11 +619,14 @@ export function sectionOf(route: Route): Section {
     case 'interactions':
     case 'interactionNew':
     case 'interaction':
-      return 'interactions';
+      return route.kind === 'vote' ? 'votes' : 'ratings';
     case 'leads':
       return 'leads';
     case 'notifications':
       return 'notifications';
+    case 'users':
+    case 'user':
+      return 'users';
   }
 }
 
@@ -632,15 +680,20 @@ export function screenKeyOf(route: Route): string {
     case 'advertisers':
       return 'advertisers';
     case 'interactions':
-      return `interactions:${route.tab}`;
+      return `interactions:${route.kind}:${route.tab}`;
     case 'interactionNew':
-      return 'interactionNew';
+      return `interactionNew:${route.kind}`;
     case 'interaction':
       return `interaction:${route.id}`;
     case 'leads':
       return `leads:${route.tab}`;
     case 'notifications':
       return 'notifications';
+    /* Not the search: typing in its box must not jump the page to the top. */
+    case 'users':
+      return `users:${route.page}`;
+    case 'user':
+      return `user:${route.id}`;
   }
 }
 

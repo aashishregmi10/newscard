@@ -38,6 +38,12 @@ const QuerySchema = z.object({
    * asks — the same arrangement as YouTube shorts on /v1/videos.
    */
   interactions: z.enum(['0', '1']).default('0'),
+  /**
+   * '1' from an app that labels a translated story. With one language, it
+   * brings that language's translations too: an English reader gets Nepali
+   * stories whose English an editor approved. Without it, stories as written.
+   */
+  translated: z.enum(['0', '1']).default('0'),
 });
 
 export const feedRoutes = Router();
@@ -62,6 +68,7 @@ feedRoutes.get(
       // Clamp server-side. A client asking for 500 receives the page size.
       limit: Math.min(limit, FEED_PAGE_SIZE),
       cursorSecret: env.CURSOR_SECRET,
+      translated: parsed.data.translated === '1',
     });
 
     // Ads are interleaved AFTER the content page is built, so editorial order

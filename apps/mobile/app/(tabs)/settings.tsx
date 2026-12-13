@@ -134,7 +134,7 @@ export default function SettingsScreen() {
   const reader = useReader();
   const insets = useSafeAreaInsets();
   const t = s.theme;
-  const ne = s.languages.includes('ne');
+  const ne = s.lang === 'ne';
   const [diagnostics, setDiagnostics] = useState(false);
   const openLink = (url: string) =>
     void Linking.openURL(url).catch(() =>
@@ -181,37 +181,30 @@ export default function SettingsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 40 }}>
-        <Section title={ne ? 'पढ्ने भाषा' : 'READING LANGUAGES'} theme={t}>
+        {/* One reading language (since 1 Nov 2026): English readers get the
+            Nepali stories too, in English our editors have checked. */}
+        <Section title={ne ? 'पढ्ने भाषा' : 'READING LANGUAGE'} theme={t}>
           <Row
-            label="नेपाली"
-            theme={t}
-            right={
-              <Switch
-                accessibilityLabel="नेपाली"
-                value={s.languages.includes('ne')}
-                onValueChange={() => s.toggleLanguage('ne')}
-                trackColor={{ true: t.accent }}
-              />
-            }
-          />
-          <Row
-            label="English"
+            label={ne ? 'भाषा' : 'Language'}
             theme={t}
             last
             right={
-              <Switch
-                accessibilityLabel="English"
-                value={s.languages.includes('en')}
-                onValueChange={() => s.toggleLanguage('en')}
-                trackColor={{ true: t.accent }}
+              <Segmented<'ne' | 'en'>
+                theme={t}
+                value={s.lang}
+                onChange={s.setReadingLanguage}
+                options={[
+                  { key: 'ne', label: 'नेपाली' },
+                  { key: 'en', label: 'English' },
+                ]}
               />
             }
           />
         </Section>
         <Text style={[styles.note, { color: t.textSecondary }]}>
           {ne
-            ? 'एउटा मात्र भाषा छनोट गर्दा दैनिक समाचारको संख्या उल्लेख्य रूपमा घट्छ।'
-            : 'Choosing a single language substantially reduces how many stories you see each day.'}
+            ? 'English छान्दा नेपाली समाचारहरू अङ्ग्रेजीमा देखिन्छन्। अनुवाद AI को सहयोगमा हुन्छ र हाम्रा सम्पादकले जाँचेपछि मात्र देखाइन्छ।'
+            : 'In English you also get our Nepali stories, translated with help from AI and checked by our editors before they appear.'}
         </Text>
 
         <Section title={ne ? 'डाटा' : 'DATA'} theme={t}>
@@ -386,8 +379,8 @@ export default function SettingsScreen() {
               label={ne ? 'Google बाट साइन इन' : 'Sign in with Google'}
               hint={
                 ne
-                  ? 'मत र रेटिङका लागि। हामी तपाईंको नाम वा इमेल राख्दैनौं।'
-                  : 'For votes and ratings. We never keep your name or email.'
+                  ? 'मत र रेटिङका लागि। तपाईंको Google नाम र इमेल खातासँगै राखिन्छ।'
+                  : 'For votes and ratings. Your Google name and email are kept with your account.'
               }
               theme={t}
               last
@@ -411,8 +404,8 @@ export default function SettingsScreen() {
               }
               hint={
                 ne
-                  ? 'मत र रेटिङका लागि मात्र। हामीसँग तपाईंको नाम वा इमेल छैन।'
-                  : 'For votes and ratings only. We do not have your name or email.'
+                  ? 'मत र रेटिङका लागि मात्र। खाता नमेटाउँदासम्म तपाईंको नाम र इमेल यससँगै रहन्छ।'
+                  : 'For votes and ratings only. Your name and email stay with it until you delete it.'
               }
               theme={t}
               right={

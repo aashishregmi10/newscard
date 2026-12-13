@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { INTERACTION_LIMITS } from '@saar/shared';
+import { HttpsUrl } from './common.js';
 import { LanguageEnum } from './enums.js';
 
 /**
@@ -59,13 +60,45 @@ export const InteractionOption = z.object({
 export type InteractionOption = z.infer<typeof InteractionOption>;
 
 /**
+ * A sponsor's logo, squared by POST /cms/media/ad-image?kind=logo. No credit:
+ * like an advertiser's artwork, the sponsor supplies it for this use.
+ */
+export const SponsorLogo = z.object({
+  blurHash: z.string().max(100).nullable(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  urls: z.object({
+    sm: z.string().max(500).nullable(),
+    md: z.string().max(500).nullable(),
+    lg: z.string().max(500).nullable(),
+  }),
+});
+export type SponsorLogo = z.infer<typeof SponsorLogo>;
+
+/**
+ * Who paid for an Interaction, printed on the card as "Sponsored by". Readers
+ * are owed the real name of who paid, as on an ad. Set on the draft and locked
+ * with the options once it is live: answers stay given under the label shown.
+ */
+export const InteractionSponsor = z.object({
+  name: z.string().trim().min(L.sponsor.min).max(L.sponsor.max),
+  /** Where a tap on the label goes, in the in-app browser. Null: not a link. */
+  url: HttpsUrl.nullable(),
+  logo: SponsorLogo.nullable(),
+});
+export type InteractionSponsor = z.infer<typeof InteractionSponsor>;
+
+/**
  * What the editorial site sends to create a draft or replace one. An option
  * without an id is new; the server gives it one.
  */
 export const InteractionInput = z.object({
   type: InteractionTypeEnum,
   language: LanguageEnum,
-  categorySlug: z.string().trim().min(1).max(40).nullable(),
+  /** The sections it is shown in, besides the top feed. Empty: the top feed only. */
+  categorySlugs: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
+  /** One section, as an editor page loaded before 10 Oct 2026 sends it. */
+  categorySlug: z.string().trim().min(1).max(40).nullable().optional(),
   title: z.string().max(500),
   options: z
     .array(
@@ -79,6 +112,15 @@ export const InteractionInput = z.object({
     .max(20),
   opensAt: z.string().datetime({ offset: true }).nullable(),
   closesAt: z.string().datetime({ offset: true }).nullable(),
+  /** Absent from an editor page loaded before sponsors existed: not sponsored. */
+  sponsor: z
+    .object({
+      name: z.string().max(500),
+      url: z.string().max(2000).nullable(),
+      logo: SponsorLogo.nullable(),
+    })
+    .nullable()
+    .default(null),
 });
 export type InteractionInput = z.infer<typeof InteractionInput>;
 
@@ -86,7 +128,13 @@ export const Interaction = z.object({
   type: InteractionTypeEnum,
   status: InteractionStatusEnum,
   language: LanguageEnum,
-  categorySlug: z.string().nullable(),
+  /**
+   * The sections it is shown in, besides the top feed (always). Empty: the top
+   * feed only. Absent on one saved before 10 Oct 2026, which had one section
+   * in `categorySlug`: read either through `interactionSections`.
+   */
+  categorySlugs: z.array(z.string()).optional(),
+  categorySlug: z.string().nullable().optional(),
   title: z.string().min(1).max(L.title.max),
   options: z.array(InteractionOption),
   /** When readers may start answering. Null only on a draft: "when published". */
@@ -96,6 +144,8 @@ export const Interaction = z.object({
   publishedAt: z.date().nullable(),
   closedAt: z.date().nullable(),
   createdBy: z.string(),
+  /** Absent on Interactions saved before sponsors existed: not sponsored. */
+  sponsor: InteractionSponsor.nullable().optional(),
 });
 export type Interaction = z.infer<typeof Interaction>;
 
@@ -138,6 +188,23 @@ export const InteractionCardDto = z.object({
   options: z.array(InteractionOptionDto),
   /** ISO. Null: a rating with no closing date. */
   closesAt: z.string().nullable(),
+  /**
+   * "Sponsored by", under the card's kicker. Null: not sponsored. Optional on
+   * the wire so an app keeps reading a server from before sponsors.
+   */
+  sponsor: z
+    .object({
+      name: z.string(),
+      url: z.string().nullable(),
+      logo: z
+        .object({
+          blurHash: z.string().nullable(),
+          urls: z.object({ sm: z.string().nullable(), md: z.string().nullable(), lg: z.string().nullable() }),
+        })
+        .nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 export type InteractionCardDto = z.infer<typeof InteractionCardDto>;
 

@@ -6,11 +6,13 @@ import {
   type ArticleImageData,
   type ClusterSibling,
   type Limits,
+  type NewStoryOptions,
   type OriginalStory,
 } from '../api';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useResource } from '../hooks/useResource';
 import { crumbs } from '../lib/crumbs';
+import { flash } from '../lib/flash';
 import { bandState, measure } from '../lib/measure';
 import { articleStatus } from '../lib/status';
 import { Routes, type ArticleTab } from '../nav';
@@ -25,6 +27,7 @@ import {
   Field,
   Icon,
   LinkButton,
+  Listbox,
   Panel,
   Skeleton,
   TabPanel,
@@ -35,6 +38,7 @@ import { ImagePicker } from './ImagePicker';
 import { SummaryDraftBox } from './SummaryDraftBox';
 import { copiedShare, COPIED_SHARE_LIMIT } from '../lib/overlap';
 import { AdsOnStory } from './AdsOnStory';
+import { EnglishVersion } from './EnglishVersion';
 
 /**
  * The composer.  Spec Ch. 5.4.
@@ -127,10 +131,17 @@ export function Composer({ id, tab }: { id: string; tab: ArticleTab }) {
     `article:${id}`,
     'Could not open this story.',
   );
+  /* The sections a story can be moved to. */
+  const options = useResource<NewStoryOptions>(
+    (signal) => api.options(signal),
+    'options',
+    'Could not load the sections.',
+  );
 
   const [headline, setHeadline] = useState('');
   const [summary, setSummary] = useState('');
   const [image, setImage] = useState<ArticleImageData | null>(null);
+  const [categorySlug, setCategorySlug] = useState('');
   const [save, setSave] = useState<SaveState>('idle');
   /** A picture chosen in the picker but not yet uploaded — see ImagePicker. */
   const imagePending = useRef(false);
@@ -163,6 +174,14 @@ export function Composer({ id, tab }: { id: string; tab: ArticleTab }) {
    * editor had typed in the meantime with the server's copy.
    */
   const seeded = useRef(false);
+  /*
+   * The same, as state, for what must not run before it: the AI draft box
+   * fills an EMPTY summary, and a child's effects run before this one's —
+   * so on the first render it saw an empty box, adopted the draft, and saved
+   * it with an empty headline: refused, "Not saved", on a story nobody had
+   * touched (and, had it gone through, the draft over the real summary).
+   */
+  const [textLoaded, setTextLoaded] = useState(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -177,6 +196,8 @@ export function Composer({ id, tab }: { id: string; tab: ArticleTab }) {
     setHeadline(data.article.headline);
     setSummary(data.article.summary);
     setImage(data.article.image);
+    setCategorySlug(data.article.categorySlug);
+    setTextLoaded(true);
     dirty.current = false;
   }, [data]);
 
@@ -186,6 +207,7 @@ export function Composer({ id, tab }: { id: string; tab: ArticleTab }) {
       headline?: string;
       summary?: string;
       image?: ArticleImageData | null;
+      categorySlug?: string;
     }): Promise<boolean> => {
       if (mounted.current) setSave('saving');
       try {
@@ -293,14 +315,14 @@ export function Composer({ id, tab }: { id: string; tab: ArticleTab }) {
    * stops the action rather than being logged past.
    */
   const act = useCallback(
-    async (work: () => Promise<unknown>, okMessage: string) => {
+    async (work: () => Promise<unknown>, okMessage: string): Promise<boolean> => {
       // A chosen picture that was never uploaded would be silently left off
       // the story. Say so and move nothing, rather than publish without it.
       if (imagePending.current) {
         action.setError(
           'You chose a picture but it is not attached yet. Fill in its credit and press "Upload and attach", or press Cancel to go on without it.',
         );
-        return;
+        return false;
       }
 
       if (timer.current !== null) {
@@ -317,12 +339,13 @@ export function Composer({ id, tab }: { id: string; tab: ArticleTab }) {
           action.setError(
             'Your last edit has not been saved, so nothing has been submitted. Check your connection and try again.',
           );
-          return;
+          return false;
         }
       }
 
       const ok = await action.run(work, okMessage);
       if (ok) reload();
+      return ok;
     },
     [action, persist, reload],
   );
@@ -400,6 +423,147 @@ export function Composer({ id, tab }: { id: string; tab: ArticleTab }) {
   const idBase = `composer-${id}`;
   const goToTab = (next: ArticleTab) => navigate(Routes.article(id, next));
 
+  /** A section is picked, not typed: saved the moment it is chosen, and put
+   *  back if the server refuses it. */
+  const changeSection = (slug: string) => {
+    const before = categorySlug;
+    setCategorySlug(slug);
+    void persist({ categorySlug: slug }).then((ok) => {
+      if (!ok) setCategorySlug(before);
+    });
+  };
+
+  /* The Nepali fields, as values: a Nepali story lays them out beside its
+     English version, an English story stacks them as before. */
+  const headlineField = (
+    <Field
+      label="Headline"
+      counter={
+        <Counter state={headline.length > limits.headlineMaxChars ? 'over' : 'ok'}>
+          {headline.length} / {limits.headlineMaxChars}
+        </Counter>
+      }
+      note={
+        headlineTooShort && headline.length > 0
+          ? `A headline needs at least ${HEADLINE_MIN} characters.`
+          : undefined
+      }
+      noteTone="warn"
+    >
+      {(f) => (
+        <input
+          {...f}
+          className="input"
+          lang={language}
+          disabled={locked}
+          value={headline}
+          maxLength={limits.headlineMaxChars}
+          onChange={(e) => {
+            setHeadline(e.target.value);
+            scheduleSave();
+          }}
+        />
+      )}
+    </Field>
+  );
+
+  const sectionField = (
+    <Field
+      label="Section"
+      note={
+        locked
+          ? 'A live story keeps its section.'
+          : 'Where readers find it, besides Top Stories. Saved as soon as you pick one.'
+      }
+    >
+      {(f) => (
+        <Listbox
+          {...f}
+          value={categorySlug}
+          onChange={changeSection}
+          disabled={locked || options.data === null}
+          options={(options.data?.categories ?? [])
+            .filter((c) => c.slug !== 'top')
+            .map((c) => ({ value: c.slug, label: c.label[language] }))}
+        />
+      )}
+    </Field>
+  );
+
+  const summaryField = (
+    <Field
+      label="Summary"
+      counter={
+        <Counter state={state}>
+          {count} / {band.min}–{band.max} {limits.limitType}
+        </Counter>
+      }
+      note={
+        mostlyCopied
+          ? `${Math.round(copied * 100)}% of this is word for word from the original. Rewrite it in your own words — it cannot be submitted or published like this.`
+          : state === 'under'
+            ? `${band.min - count} more to go. A short summary reads as low effort.`
+            : state === 'over'
+              ? `${count - band.max} over the limit.`
+              : undefined
+      }
+      noteTone={mostlyCopied || state === 'over' ? 'bad' : 'warn'}
+    >
+      {(f) => (
+        <textarea
+          {...f}
+          className="textarea textarea-prose"
+          lang={language}
+          disabled={locked}
+          value={summary}
+          rows={7}
+          onChange={(e) => {
+            setSummary(e.target.value);
+            scheduleSave();
+          }}
+          onKeyDown={(e) => {
+            // Ctrl/Cmd+Enter submits for review (Ch. 5.5).
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && canSubmit) {
+              e.preventDefault();
+              void act(() => api.transition(id, 'in_review'), 'Submitted for review.');
+            }
+          }}
+        />
+      )}
+    </Field>
+  );
+
+  const summaryDraftBox = !locked && textLoaded && (
+    <SummaryDraftBox
+      articleId={id}
+      initial={article.summaryDraft}
+      summary={summary}
+      canRegenerate={original !== null}
+      fillWhenEmpty
+      sourceName={article.sourceName}
+      disabled={action.busy}
+      onUse={adoptDraft}
+    />
+  );
+
+  /* A Nepali story is written beside its English version. */
+  const bilingual = language === 'ne' && article.status !== 'retracted' && article.status !== 'spiked';
+  /*
+   * The AI may translate the Nepali once it is complete and saved: the server
+   * translates what is stored, so text still waiting to autosave would be
+   * translated as it was before.
+   */
+  const nepaliReady =
+    textLoaded && !headlineTooShort && state === 'ok' && (save === 'saved' || (save === 'idle' && !dirty.current));
+
+  /* Published: this story is done, so back to the queue, which says so. */
+  const publish = () =>
+    void act(() => api.publish(id), 'Published.').then((ok) => {
+      if (!ok) return;
+      flash(`Published: ${headline.trim() || 'the story'}`);
+      navigate(Routes.queue());
+    });
+
   return (
     <div className="page">
       <h1 className="sr-only">{shownHeadline}</h1>
@@ -431,88 +595,28 @@ export function Composer({ id, tab }: { id: string; tab: ArticleTab }) {
             </Banner>
           )}
 
-          <Field
-            label="Headline"
-            counter={
-              <Counter state={headline.length > limits.headlineMaxChars ? 'over' : 'ok'}>
-                {headline.length} / {limits.headlineMaxChars}
-              </Counter>
-            }
-            note={
-              headlineTooShort && headline.length > 0
-                ? `A headline needs at least ${HEADLINE_MIN} characters.`
-                : undefined
-            }
-            noteTone="warn"
-          >
-            {(f) => (
-              <input
-                {...f}
-                className="input"
-                lang={language}
-                disabled={locked}
-                value={headline}
-                maxLength={limits.headlineMaxChars}
-                onChange={(e) => {
-                  setHeadline(e.target.value);
-                  scheduleSave();
-                }}
-              />
-            )}
-          </Field>
-
-          <Field
-            label="Summary"
-            counter={
-              <Counter state={state}>
-                {count} / {band.min}–{band.max} {limits.limitType}
-              </Counter>
-            }
-            note={
-              mostlyCopied
-                ? `${Math.round(copied * 100)}% of this is word for word from the original. Rewrite it in your own words — it cannot be submitted or published like this.`
-                : state === 'under'
-                  ? `${band.min - count} more to go. A short summary reads as low effort.`
-                  : state === 'over'
-                    ? `${count - band.max} over the limit.`
-                    : undefined
-            }
-            noteTone={mostlyCopied || state === 'over' ? 'bad' : 'warn'}
-          >
-            {(f) => (
-              <textarea
-                {...f}
-                className="textarea textarea-prose"
-                lang={language}
-                disabled={locked}
-                value={summary}
-                rows={7}
-                onChange={(e) => {
-                  setSummary(e.target.value);
-                  scheduleSave();
-                }}
-                onKeyDown={(e) => {
-                  // Ctrl/Cmd+Enter submits for review (Ch. 5.5).
-                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && canSubmit) {
-                    e.preventDefault();
-                    void act(() => api.transition(id, 'in_review'), 'Submitted for review.');
-                  }
-                }}
-              />
-            )}
-          </Field>
-
-          {!locked && (
-            <SummaryDraftBox
-              articleId={id}
-              initial={article.summaryDraft}
-              summary={summary}
-              canRegenerate={original !== null}
-              fillWhenEmpty
-              sourceName={article.sourceName}
+          {bilingual ? (
+            <EnglishVersion
+              key={`english-${article.id}`}
+              articleId={article.id}
+              storyStatus={article.status}
+              limits={limits}
+              initial={article.translation ?? null}
+              /* The server's copy until the composer has seeded its own from
+                 it, so the English never sees the Nepali flash empty. */
+              nepali={textLoaded ? { headline, summary } : { headline: article.headline, summary: article.summary }}
+              nepaliReady={nepaliReady}
+              left={{ headline: headlineField, summary: summaryField, below: summaryDraftBox || null }}
+              between={sectionField}
               disabled={action.busy}
-              onUse={adoptDraft}
             />
+          ) : (
+            <>
+              {headlineField}
+              {sectionField}
+              {summaryField}
+              {summaryDraftBox}
+            </>
           )}
 
           {/* Why the publisher's photo is not here, when promoting tried — and
@@ -626,7 +730,7 @@ export function Composer({ id, tab }: { id: string; tab: ArticleTab }) {
               variant={canPublish ? 'primary' : undefined}
               icon="checkCircle"
               disabled={!canPublish}
-              onClick={() => void act(() => api.publish(id), 'Published.')}
+              onClick={publish}
             >
               Publish
             </Button>

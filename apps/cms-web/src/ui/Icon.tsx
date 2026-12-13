@@ -65,6 +65,7 @@ export type IconName =
   | 'tag'
   | 'trash'
   | 'upload'
+  | 'users'
   | 'video'
   | 'x'
   | 'zap';
@@ -288,6 +289,15 @@ const SHAPES: Record<IconName, ReactNode> = {
       <path d="M20.4 15.4V18a2.4 2.4 0 0 1-2.4 2.4H6A2.4 2.4 0 0 1 3.6 18v-2.6" />
       <path d="m7.8 8.8 4.2-4.2 4.2 4.2" />
       <path d="M12 4.6v10.8" />
+    </>
+  ),
+  /* Two heads and shoulders: the readers who have signed in. */
+  users: (
+    <>
+      <circle cx="9" cy="8.2" r="3.4" />
+      <path d="M3 19.6c0-3.3 2.7-5.6 6-5.6s6 2.3 6 5.6" />
+      <path d="M15.4 4.9a3.4 3.4 0 0 1 0 6.6" />
+      <path d="M17.6 14.3c2 .7 3.4 2.6 3.4 5.3" />
     </>
   ),
   video: (

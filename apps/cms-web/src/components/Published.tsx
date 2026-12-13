@@ -18,6 +18,7 @@ import {
   Tabs,
   type TabDef,
 } from '../ui';
+import { EnglishTag } from './EnglishTag';
 
 /**
  * What a reader can actually see.
@@ -201,6 +202,7 @@ export function Published({ tab, page }: { tab: PublishedTab; page: number }) {
 
                     <span className="item-tail published-tail">
                       <LangTag language={row.language} />
+                      <EnglishTag state={row.english} />
                       {live ? (
                         <Badge tone="ok" icon="checkCircle">
                           Live

@@ -927,6 +927,17 @@
  * spent on something always present is a colour that cannot be spent on the
  * thing that is unusual.
  */
+/* A Nepali story's English version: checked, or waiting. */
+.tag-en-approved {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.tag-en-draft {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
 .tag-lang {
   display: inline-flex;
   align-items: center;

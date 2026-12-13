@@ -70,7 +70,7 @@ notificationRoutes.get(
         .find({ status: 'published' })
         .sort({ publishedAt: -1 })
         .limit(40)
-        .project({ slug: 1, headline: 1, language: 1, categorySlug: 1, publishedAt: 1 })
+        .project({ slug: 1, headline: 1, language: 1, categorySlug: 1, publishedAt: 1, 'translation.status': 1 })
         .toArray(),
       c.devices.find({}).project({ platform: 1, fcmToken: 1, langPrefs: 1, notif: 1 }).toArray(),
     ]);
@@ -86,6 +86,11 @@ notificationRoutes.get(
         language: a.language,
         categorySlug: a.categorySlug,
         publishedAt: (a.publishedAt as Date | null)?.toISOString() ?? null,
+        /* Whether English readers open it in English. A Nepali story without
+           approved English opens in Nepali for them. */
+        englishApproved:
+          a.language === 'en' ||
+          (a as { translation?: { status?: string } | null }).translation?.status === 'approved',
       })),
       devices: {
         total: devices.length,

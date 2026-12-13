@@ -31,6 +31,7 @@ import {
   voteTileSize,
   type RatingTone,
 } from '../lib/interactionLayout';
+import { openArticleInApp } from '../lib/openArticle';
 import { useReader } from '../state/ReaderContext';
 import { useSettings } from '../state/SettingsContext';
 import { fontFor, textSize, type Theme } from '../theme/tokens';
@@ -71,6 +72,9 @@ import { StarAverage, StarRating } from './StarRating';
  * Results stay hidden until this reader has answered, or it has closed, so
  * the first answers do not steer the rest.
  *
+ * A sponsored one says so under its kicker — "Sponsored by", the sponsor's
+ * logo and name (SponsorRow) — from the moment it is shown, as an ad does.
+ *
  * ── Feel ────────────────────────────────────────────────────────────────────
  *
  * A tap is answered at once — haptic, outline — and the request follows.
@@ -86,6 +90,7 @@ const NOTE_MS = 4_000;
 const COPY = {
   ne: {
     voteKicker: 'मतदान',
+    sponsoredBy: 'प्रायोजक',
     rateKicker: 'रेटिङ',
     choose: 'एउटा छान्नुहोस्',
     voteFor: (name: string) => `मत दिनुहोस् · ${name}`,
@@ -120,6 +125,7 @@ const COPY = {
   },
   en: {
     voteKicker: 'Vote',
+    sponsoredBy: 'Sponsored by',
     rateKicker: 'Rate',
     choose: 'Choose one',
     voteFor: (name: string) => `Vote · ${name}`,
@@ -382,6 +388,58 @@ interface Props {
   dataSaver: boolean;
 }
 
+/**
+ * "Sponsored by", under the kicker: who paid for the question, said as plainly
+ * as an ad says it, and small enough that the question stays the card's
+ * subject. The sponsor's own logo in a circle; without one, or on Data Saver,
+ * their initial on the accent. A tap opens their page when they gave one.
+ */
+function SponsorRow({
+  sponsor,
+  label,
+  theme,
+  fontFamily,
+  dataSaver,
+  onAccent,
+}: {
+  sponsor: NonNullable<InteractionCardData['sponsor']>;
+  label: string;
+  theme: Theme;
+  fontFamily: string | undefined;
+  dataSaver: boolean;
+  onAccent: string;
+}) {
+  const logo = dataSaver ? null : resolveMediaUrl(sponsor.logo?.urls.sm ?? sponsor.logo?.urls.md ?? null);
+  const initial = (Array.from(sponsor.name.trim())[0] ?? '·').toLocaleUpperCase();
+  const url = sponsor.url;
+
+  return (
+    <Pressable
+      onPress={url === null ? undefined : () => void openArticleInApp(url, theme)}
+      disabled={url === null}
+      style={({ pressed }) => [
+        styles.sponsor,
+        { backgroundColor: theme.surfaceRaised, borderColor: theme.divider, opacity: pressed ? 0.7 : 1 },
+      ]}
+      accessibilityRole={url === null ? 'text' : 'link'}
+      accessibilityLabel={`${label} ${sponsor.name}`}
+    >
+      {logo !== null ? (
+        <Image source={{ uri: logo }} style={[styles.sponsorLogo, { backgroundColor: theme.surface }]} resizeMode="cover" />
+      ) : (
+        <View style={[styles.sponsorLogo, styles.sponsorInitialBox, { backgroundColor: theme.accent }]}>
+          <Text style={[styles.sponsorInitial, { color: onAccent }]}>{initial}</Text>
+        </View>
+      )}
+      <Text style={[styles.sponsorLabel, { color: theme.textSecondary, fontFamily }]}>{label}</Text>
+      <Text style={[styles.sponsorName, { color: theme.textPrimary, fontFamily }]} numberOfLines={1}>
+        {sponsor.name}
+      </Text>
+      {url !== null && <MaterialCommunityIcons name="open-in-new" size={13} color={theme.textSecondary} />}
+    </Pressable>
+  );
+}
+
 function InteractionCardInner({ card, theme, height, textScale, dataSaver }: Props) {
   const reader = useReader();
   const { isDark } = useSettings();
@@ -417,6 +475,14 @@ function InteractionCardInner({ card, theme, height, textScale, dataSaver }: Pro
     if (!reader.ready) return;
     void load();
   }, [load, reader.ready]);
+
+  /* Answered — just now, or before on any phone: the feed stops bringing it
+     round again, though this card stays, its results showing. */
+  const { markAnswered } = reader;
+  const answeredHere = state !== null && (state.myVote !== null || state.myRatings.length > 0);
+  useEffect(() => {
+    if (answeredHere) markAnswered(card.id);
+  }, [answeredHere, card.id, markAnswered]);
 
   /* Keep shown results moving while they are on screen and the app is in front. */
   const showingResults = state !== null && state.results !== null && !state.closed;
@@ -529,11 +595,12 @@ function InteractionCardInner({ card, theme, height, textScale, dataSaver }: Pro
   const titleSize = textSize(20) * Math.min(Math.max(textScale, 0.85), 1.4);
   const pad = 18;
   const gap = 10;
-  const tile = voteTileSize(width, height, card.options.length, textScale, pad, gap);
+  const sponsor = card.sponsor ?? null;
+  const tile = voteTileSize(width, height, card.options.length, textScale, pad, gap, sponsor !== null);
   /* Until the list has been measured, an estimate from the card's size. */
   const layout = ratingLayout(
     rowsBox?.w ?? width - 2 * pad,
-    rowsBox?.h ?? height - voteChromeHeight(textScale) - 40,
+    rowsBox?.h ?? height - voteChromeHeight(textScale, sponsor !== null) - 40,
     card.options.length,
     textScale,
   );
@@ -595,6 +662,16 @@ function InteractionCardInner({ card, theme, height, textScale, dataSaver }: Pro
           </Text>
         )}
       </View>
+      {sponsor !== null && (
+        <SponsorRow
+          sponsor={sponsor}
+          label={t.sponsoredBy}
+          theme={theme}
+          fontFamily={fontFamily}
+          dataSaver={dataSaver}
+          onAccent={onAccent}
+        />
+      )}
 
       <Text
         style={[
@@ -870,6 +947,25 @@ const styles = StyleSheet.create({
   pill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   pillText: { fontSize: textSize(12), fontWeight: '700', letterSpacing: 0.3 },
   meta: { flexShrink: 1, fontSize: textSize(12.5) },
+  /* 28 tall and 10 below: SPONSOR_ROW_HEIGHT in interactionLayout.ts. */
+  sponsor: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    height: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 3,
+    paddingRight: 10,
+    marginBottom: 10,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  sponsorLogo: { width: 22, height: 22, borderRadius: 11 },
+  sponsorInitialBox: { alignItems: 'center', justifyContent: 'center' },
+  sponsorInitial: { fontSize: 12, fontWeight: '800' },
+  sponsorLabel: { fontSize: textSize(11.5) },
+  sponsorName: { flexShrink: 1, fontSize: textSize(12.5), fontWeight: '700' },
   title: { fontWeight: '700', marginBottom: 14 },
   hint: { fontSize: textSize(13), marginTop: -9, marginBottom: 12 },
   vlist: { flex: 1, justifyContent: 'center', gap: 10 },

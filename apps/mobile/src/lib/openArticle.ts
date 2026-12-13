@@ -1,3 +1,4 @@
+import { requireOptionalNativeModule } from 'expo';
 import { Linking } from 'react-native';
 import type * as WebBrowserModule from 'expo-web-browser';
 import type { Theme } from '../theme/tokens';
@@ -42,6 +43,12 @@ import type { Theme } from '../theme/tokens';
  * Guarding the call site is not enough. The throw happens while the module
  * graph is being evaluated, long before any function runs. The only fix is to
  * never import it at module scope.
+ *
+ * And ask before requiring. A require that throws is caught below, but Metro
+ * has already printed it as a red ERROR by then (8 Oct 2026, on a build from
+ * 16 Sep), which reads as a crash when the fallback is working. Asking Expo
+ * whether the native half exists first never throws — the same "ask first"
+ * as googleSignIn.ts and YouTubeShortCard.tsx.
  */
 
 type WebBrowser = typeof WebBrowserModule;
@@ -53,9 +60,14 @@ let cached: WebBrowser | null | undefined;
 function getWebBrowser(): WebBrowser | null {
   if (cached !== undefined) return cached;
   try {
-    cached = require('expo-web-browser') as WebBrowser;
+    cached =
+      requireOptionalNativeModule('ExpoWebBrowser') == null
+        ? null
+        : (require('expo-web-browser') as WebBrowser);
   } catch {
     cached = null;
+  }
+  if (cached === null) {
     console.info(
       '[openArticle] expo-web-browser is not in this build; ' +
         'publisher links will open in the system browser. Rebuild to get the in-app one.',

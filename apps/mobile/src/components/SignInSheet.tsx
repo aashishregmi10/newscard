@@ -9,8 +9,9 @@ import { GoogleButton } from './GoogleButton';
 /**
  * "Sign in with Google to vote" — the only place the app asks anyone to sign in.
  *
- * It says what is kept before the reader decides: one anonymous number from
- * Google, so each account gets one vote; never their name or email. Then
+ * It says what is kept before the reader decides: the account's name and
+ * email, with it, and one vote per account — and that nobody is shown what
+ * they chose. Then
  * Google's own account chooser. `onSignedIn` carries on with whatever the
  * reader was doing — the vote they pressed is sent without a second tap.
  */
@@ -18,7 +19,7 @@ import { GoogleButton } from './GoogleButton';
 const COPY = {
   ne: {
     title: 'मत दिन Google बाट साइन इन गर्नुहोस्',
-    body: 'एउटा खाताबाट एक पटक मात्र मत दिन मिल्छ। हामी Google बाट एउटा बेनामी नम्बर मात्र राख्छौं — तपाईंको नाम वा इमेल कहिल्यै होइन।',
+    body: 'एउटा खाताबाट एक पटक मात्र मत दिन मिल्छ। तपाईंको Google नाम र इमेल खातासँगै राखिन्छ, तर तपाईंले के रोज्नुभयो कसैलाई देखाइँदैन। सेटिङबाट खाता जुनसुकै बेला मेटाउन सकिन्छ।',
     google: 'Google बाट साइन इन',
     later: 'अहिले होइन',
     failed: 'साइन इन हुन सकेन। फेरि प्रयास गर्नुहोस्।',
@@ -27,7 +28,7 @@ const COPY = {
   },
   en: {
     title: 'Sign in with Google to vote',
-    body: 'One vote per account. We keep only an anonymous number from Google — never your name or email.',
+    body: 'One vote per account. We keep your Google name and email with your account, and never show anyone what you chose. Delete it any time in Settings.',
     google: 'Sign in with Google',
     later: 'Not now',
     failed: 'Could not sign in. Please try again.',

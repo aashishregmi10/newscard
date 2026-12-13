@@ -30,6 +30,15 @@ const ARTICLES: IndexSpec[] = [
     serves: 'GET /v1/feed — main feed, including the stable (publishedAt,_id) tiebreak',
   },
   {
+    // Nepali stories whose English an editor approved. PARTIAL, so it holds
+    // only those and costs nothing for the rest; the English feed asks for
+    // them in a query of their own and merges it with feed_by_language.
+    key: { status: 1, language: 1, 'translation.status': 1, publishedAt: -1, _id: -1 },
+    name: 'feed_translated',
+    partialFilterExpression: { 'translation.status': 'approved' },
+    serves: 'GET /v1/feed?lang=en&translated=1 — Nepali stories with editor-approved English',
+  },
+  {
     key: { status: 1, categoryId: 1, publishedAt: -1, _id: -1 },
     name: 'feed_by_category',
     serves: 'GET /v1/feed?category=<slug>',
@@ -357,6 +366,11 @@ const RATINGS: IndexSpec[] = [
 
 const READERS: IndexSpec[] = [
   { key: { subHash: 1 }, name: 'reader_sub_unique', unique: true, serves: 'Sign-in: one reader per Google account' },
+  {
+    key: { createdAt: -1, _id: -1 },
+    name: 'reader_newest',
+    serves: 'GET /cms/readers — the editorial Users list, newest first',
+  },
 ];
 
 const READER_SESSIONS: IndexSpec[] = [

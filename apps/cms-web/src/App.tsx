@@ -18,6 +18,7 @@ import { AdCampaign } from './components/AdCampaign';
 import { Advertisers } from './components/Advertisers';
 import { Interactions } from './components/Interactions';
 import { InteractionEditor } from './components/InteractionEditor';
+import { UserDetail, Users } from './components/Users';
 import { NewSource } from './components/NewSource';
 import { NewStory } from './components/NewStory';
 import { Leads } from './components/Leads';
@@ -200,14 +201,19 @@ function Screen({
       /* Keyed by id so moving between two campaigns rebuilds the form. */
       return <AdCampaign key={route.id} id={route.id} />;
     case 'interactions':
-      return <Interactions tab={route.tab} page={route.page} />;
+      /* Keyed by kind so Voting and Rating each start at their own top. */
+      return <Interactions key={route.kind} kind={route.kind} tab={route.tab} page={route.page} />;
     case 'interactionNew':
-      return <InteractionEditor key="new" id={null} />;
+      return <InteractionEditor key={`new:${route.kind}`} id={null} kind={route.kind} />;
     case 'interaction':
       /* Keyed by id so moving between two Interactions rebuilds the form. */
-      return <InteractionEditor key={route.id} id={route.id} />;
+      return <InteractionEditor key={route.id} id={route.id} kind={route.kind} />;
     case 'advertisers':
       return <Advertisers />;
+    case 'users':
+      return <Users page={route.page} search={route.q} />;
+    case 'user':
+      return <UserDetail key={route.id} id={route.id} />;
     case 'source':
       /* Keyed by slug so moving between two publishers rebuilds the form
          rather than leaving the previous one's values in the fields. */

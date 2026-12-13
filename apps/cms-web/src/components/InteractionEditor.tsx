@@ -9,6 +9,7 @@ import {
   type InteractionType,
   type NewStoryOptions,
   type OptionImageData,
+  type SponsorLogoData,
 } from '../api';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useResource } from '../hooks/useResource';
@@ -16,7 +17,7 @@ import { crumbs } from '../lib/crumbs';
 import { countOf, dateTime } from '../lib/format';
 import { INTERACTION_LIMITS, interactionProblems, optionRange } from '../lib/interactions';
 import { mediaUrl } from '../lib/media';
-import { Routes } from '../nav';
+import { Routes, type InteractionKind } from '../nav';
 import { navigate } from '../useRoute';
 import {
   Badge,
@@ -27,12 +28,12 @@ import {
   Field,
   Fieldset,
   Icon,
-  Listbox,
   Panel,
   Segmented,
   Skeleton,
+  ToggleGroup,
 } from '../ui';
-import { PhonePreview, RatingResults, TYPE_ICON, TYPE_LABEL, VoteResults } from './Interactions';
+import { KIND_WORDS, PhonePreview, RatingResults, TYPE_LABEL, VoteResults } from './Interactions';
 
 /** The list with two entries swapped — for moving a candidate up or down. */
 function swap<T>(list: readonly T[], a: number, b: number): T[] {
@@ -42,10 +43,12 @@ function swap<T>(list: readonly T[], a: number, b: number): T[] {
 }
 
 /**
- * Making and running one Interaction.
+ * Making and running one Interaction — a vote on the Voting screen, a rating
+ * on the Rating screen, each its own kind from the start.
  *
  * A draft is the whole form: rating or vote, the question, its options or
- * candidates with their photos, the dates — with the card as a reader will see
+ * candidates with their photos, the dates, a sponsor if one paid — with the
+ * card as a reader will see
  * it alongside, redrawn as the editor types. Each problem is shown on its own
  * field (lib/interactions, the same rules the server enforces), but only once
  * the field has been touched or Save pressed: a new form covered in red before
@@ -69,15 +72,19 @@ interface OptionDraft {
 interface Draft {
   type: InteractionType;
   language: 'ne' | 'en';
-  categorySlug: string;
+  /** Sections besides the top feed; none is the top feed only. */
+  categorySlugs: string[];
   title: string;
   options: OptionDraft[];
   /** datetime-local values, '' for "when published" and "never". */
   opensAt: string;
   closesAt: string;
+  /** Kept while unticked, so ticking it again brings the sponsor back. */
+  sponsored: boolean;
+  sponsorName: string;
+  sponsorUrl: string;
+  sponsorLogo: SponsorLogoData | null;
 }
-
-const NO_SECTION = '__none';
 
 const count = (n: number, max: number) => (
   <Counter state={n > max ? 'over' : 'ok'}>
@@ -105,15 +112,20 @@ function aWeekOn(): string {
   return toLocal(d.toISOString());
 }
 
-function blankDraft(): Draft {
+/** A vote closes a week on by default; a rating stays open until an editor closes it. */
+function blankDraft(kind: InteractionKind): Draft {
   return {
-    type: 'vote',
+    type: kind,
     language: 'ne',
-    categorySlug: NO_SECTION,
+    categorySlugs: [],
     title: '',
     options: [blankOption(), blankOption()],
     opensAt: '',
-    closesAt: aWeekOn(),
+    closesAt: kind === 'vote' ? aWeekOn() : '',
+    sponsored: false,
+    sponsorName: '',
+    sponsorUrl: '',
+    sponsorLogo: null,
   };
 }
 
@@ -121,7 +133,7 @@ function draftFrom(row: InteractionRow): Draft {
   return {
     type: row.type,
     language: row.language,
-    categorySlug: row.categorySlug ?? NO_SECTION,
+    categorySlugs: row.categorySlugs,
     title: row.title,
     options: row.options.map((o) => ({
       key: newKey(),
@@ -133,6 +145,10 @@ function draftFrom(row: InteractionRow): Draft {
     })),
     opensAt: row.status === 'draft' ? toLocal(row.opensAt) : toLocal(row.opensAt),
     closesAt: toLocal(row.closesAt),
+    sponsored: row.sponsor !== null,
+    sponsorName: row.sponsor?.name ?? '',
+    sponsorUrl: row.sponsor?.url ?? '',
+    sponsorLogo: row.sponsor?.logo ?? null,
   };
 }
 
@@ -140,7 +156,7 @@ function toInput(d: Draft): InteractionInputData {
   return {
     type: d.type,
     language: d.language,
-    categorySlug: d.categorySlug === NO_SECTION ? null : d.categorySlug,
+    categorySlugs: d.categorySlugs,
     title: d.title,
     options: d.options.map((o) => ({
       ...(o.id !== undefined ? { id: o.id } : {}),
@@ -150,6 +166,9 @@ function toInput(d: Draft): InteractionInputData {
     })),
     opensAt: fromLocal(d.opensAt),
     closesAt: fromLocal(d.closesAt),
+    sponsor: d.sponsored
+      ? { name: d.sponsorName, url: d.sponsorUrl.trim() === '' ? null : d.sponsorUrl.trim(), logo: d.sponsorLogo }
+      : null,
   };
 }
 
@@ -384,9 +403,170 @@ function OptionEditor({
   );
 }
 
+/* ─────────────────────────────────────────────────────────── the sponsor */
+
+type SponsorFields = Pick<Draft, 'sponsored' | 'sponsorName' | 'sponsorUrl' | 'sponsorLogo'>;
+
+/**
+ * Who paid for it, if anyone: "Sponsored by" under the card's kicker, with
+ * their logo and, when given, a link to their page. Off unless ticked — most
+ * Interactions are the newsroom's own. The logo goes through the advertiser
+ * route, squared and with no credit: the sponsor supplies it for this use.
+ */
+function SponsorEditor({
+  d,
+  disabled,
+  problem,
+  onChange,
+  onTouch,
+}: {
+  d: SponsorFields;
+  disabled: boolean;
+  problem: (field: string) => string | null;
+  onChange: (patch: Partial<SponsorFields>) => void;
+  onTouch: (field: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement | null>(null);
+  const nameProblem = problem('sponsor.name');
+  const urlProblem = problem('sponsor.url');
+  const logo = mediaUrl(d.sponsorLogo?.urls.sm ?? d.sponsorLogo?.urls.md ?? null);
+  const initial = Array.from(d.sponsorName.trim())[0]?.toLocaleUpperCase() ?? null;
+
+  const onFile = async (file: File) => {
+    if (!PHOTO_TYPES.includes(file.type)) {
+      setUploadError('Use a JPEG, PNG or WebP logo.');
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      setUploadError('That file is over 15 MB. Use a smaller copy of the logo.');
+      return;
+    }
+    setBusy(true);
+    setUploadError(null);
+    try {
+      const { image } = await api.uploadAdImage(file, 'logo');
+      onChange({
+        sponsorLogo: { blurHash: image.blurHash, width: image.width ?? 1, height: image.height ?? 1, urls: image.urls },
+      });
+    } catch (e) {
+      setUploadError(e instanceof ApiError ? e.message : 'The upload failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={d.sponsored}
+          disabled={disabled}
+          onChange={(e) => onChange({ sponsored: e.target.checked })}
+        />
+        Sponsored — the card says “Sponsored by” and who
+      </label>
+      {d.sponsored && (
+        <div className="ix-sponsor">
+          <div className="ix-sponsor-logo-col">
+            <button
+              type="button"
+              className="ix-sponsor-logo"
+              disabled={disabled || busy}
+              onClick={() => fileInput.current?.click()}
+              aria-label={logo !== null ? 'Replace the sponsor’s logo' : 'Add the sponsor’s logo'}
+            >
+              {busy ? (
+                <span className="spinner" aria-hidden="true" />
+              ) : logo !== null ? (
+                <img src={logo} alt="" />
+              ) : initial !== null ? (
+                <span className="ix-sponsor-initial">{initial}</span>
+              ) : (
+                <Icon name="image" />
+              )}
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept={PHOTO_TYPES.join(',')}
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void onFile(file);
+              }}
+            />
+            {d.sponsorLogo !== null ? (
+              <button
+                type="button"
+                className="ix-link ix-sponsor-logo-note"
+                disabled={disabled || busy}
+                onClick={() => onChange({ sponsorLogo: null })}
+              >
+                Remove logo
+              </button>
+            ) : (
+              <span className="ix-sponsor-logo-note">{busy ? 'Uploading…' : 'Logo, optional'}</span>
+            )}
+          </div>
+          <div className="ix-sponsor-fields">
+            <Field
+              label="Sponsor"
+              invalid={nameProblem !== null}
+              note={nameProblem ?? 'Their real name, as readers know it. Readers are owed who paid.'}
+              noteTone={nameProblem !== null ? 'bad' : 'default'}
+              counter={count(d.sponsorName.trim().length, INTERACTION_LIMITS.sponsor.max)}
+            >
+              {(f) => (
+                <input
+                  {...f}
+                  className="input"
+                  disabled={disabled}
+                  maxLength={INTERACTION_LIMITS.sponsor.max + 20}
+                  value={d.sponsorName}
+                  onChange={(e) => onChange({ sponsorName: e.target.value })}
+                  onBlur={() => onTouch('sponsor.name')}
+                />
+              )}
+            </Field>
+            <Field
+              label="Website"
+              optional="optional"
+              invalid={urlProblem !== null}
+              note={urlProblem ?? 'A reader who taps the label opens it. https:// only.'}
+              noteTone={urlProblem !== null ? 'bad' : 'default'}
+            >
+              {(f) => (
+                <input
+                  {...f}
+                  className="input"
+                  type="url"
+                  inputMode="url"
+                  disabled={disabled}
+                  value={d.sponsorUrl}
+                  onChange={(e) => onChange({ sponsorUrl: e.target.value })}
+                  onBlur={() => onTouch('sponsor.url')}
+                />
+              )}
+            </Field>
+          </div>
+        </div>
+      )}
+      {uploadError !== null && (
+        <p className="field-note ix-bad" role="alert">
+          {uploadError}
+        </p>
+      )}
+    </>
+  );
+}
+
 /* ─────────────────────────────────────────────────────────── the screen */
 
-export function InteractionEditor({ id }: { id: string | null }) {
+export function InteractionEditor({ id, kind }: { id: string | null; kind: InteractionKind }) {
   const detail = useResource<{ interaction: InteractionRow } | null>(
     async (signal) => (id === null ? null : api.interaction(id, signal)),
     `interaction:${id ?? 'new'}`,
@@ -399,7 +579,7 @@ export function InteractionEditor({ id }: { id: string | null }) {
   );
 
   const action = useAsyncAction('Could not save the Interaction.');
-  const [d, setD] = useState<Draft>(blankDraft);
+  const [d, setD] = useState<Draft>(() => blankDraft(kind));
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
   const [serverProblems, setServerProblems] = useState<FieldProblem[]>([]);
@@ -416,6 +596,15 @@ export function InteractionEditor({ id }: { id: string | null }) {
     setD(draftFrom(row));
     setClosesAtLive(toLocal(row.closesAt));
   }, [detail.data]);
+
+  /* A link from before Voting and Rating were apart lands on Voting: once the
+     Interaction is loaded, its own kind's address replaces it. */
+  const loadedType = detail.data?.interaction.type;
+  useEffect(() => {
+    if (id !== null && loadedType !== undefined && loadedType !== kind) {
+      navigate(Routes.interaction(id, loadedType), { replace: true });
+    }
+  }, [id, kind, loadedType]);
 
   const touch = (field: string) => setTouched((t) => (t.has(field) ? t : new Set(t).add(field)));
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
@@ -435,6 +624,7 @@ export function InteractionEditor({ id }: { id: string | null }) {
         })),
         opensAt: fromLocal(d.opensAt),
         closesAt: fromLocal(d.closesAt),
+        sponsor: d.sponsored ? { name: d.sponsorName, url: d.sponsorUrl.trim() || null } : null,
       }),
     [d],
   );
@@ -459,8 +649,8 @@ export function InteractionEditor({ id }: { id: string | null }) {
       <div className="page">
         <Banner tone="error">{detail.error}</Banner>
         <div className="actions actions-plain">
-          <Button icon="arrowLeft" onClick={() => navigate(Routes.interactions())}>
-            Back to Interactions
+          <Button icon="arrowLeft" onClick={() => navigate(Routes.interactions({ kind }))}>
+            Back to {KIND_WORDS[kind].screen}
           </Button>
         </div>
       </div>
@@ -499,7 +689,7 @@ export function InteractionEditor({ id }: { id: string | null }) {
         throw e;
       }
     }, 'Saved.');
-    if (ok && id === null && savedId !== null) navigate(Routes.interaction(savedId), { replace: true });
+    if (ok && id === null && savedId !== null) navigate(Routes.interaction(savedId, d.type), { replace: true });
     else if (ok) detail.reload();
     return ok ? savedId : null;
   };
@@ -510,7 +700,7 @@ export function InteractionEditor({ id }: { id: string | null }) {
     if (savedId === null) return;
     const ok = await action.run(() => api.publishInteraction(savedId), 'Published. It is now in the app’s feed.');
     if (ok) {
-      if (id === null) navigate(Routes.interaction(savedId), { replace: true });
+      if (id === null) navigate(Routes.interaction(savedId, d.type), { replace: true });
       else detail.reload();
     }
   };
@@ -524,7 +714,7 @@ export function InteractionEditor({ id }: { id: string | null }) {
   const remove = async () => {
     if (id === null) return;
     setConfirming(null);
-    if (await action.run(() => api.deleteInteraction(id))) navigate(Routes.interactions({ tab: 'drafts' }));
+    if (await action.run(() => api.deleteInteraction(id))) navigate(Routes.interactions({ kind: d.type, tab: 'drafts' }));
   };
 
   const moveClosing = async () => {
@@ -536,7 +726,8 @@ export function InteractionEditor({ id }: { id: string | null }) {
     if (ok) detail.reload();
   };
 
-  const title = id === null ? 'New Interaction' : row?.title || 'Interaction';
+  const words = KIND_WORDS[row?.type ?? kind];
+  const title = id === null ? words.make : row?.title || TYPE_LABEL[row?.type ?? kind];
   const titleProblem = problemFor('title');
   const closesProblem = problemFor('closesAt');
   const opensProblem = problemFor('opensAt');
@@ -547,7 +738,10 @@ export function InteractionEditor({ id }: { id: string | null }) {
       <h1 className="sr-only">{title}</h1>
       <div className="detail-bar">
         <Breadcrumbs
-          items={crumbs({ label: 'Interactions', route: Routes.interactions() }, { label: title })}
+          items={crumbs(
+            { label: words.screen, route: Routes.interactions({ kind: row?.type ?? kind }) },
+            { label: title },
+          )}
         />
         <div className="detail-bar-actions">
           {isDraft ? (
@@ -585,7 +779,7 @@ export function InteractionEditor({ id }: { id: string | null }) {
         <div className="confirm-strip" role="alert">
           <p>
             {confirming === 'publish'
-              ? `Publish it to the app? Once readers can answer, its ${noun}s, names and photos cannot change.`
+              ? `Publish it to the app? Once readers can answer, its ${noun}s, names and photos${d.sponsored ? ', and its sponsor,' : ''} cannot change.`
               : confirming === 'close'
                 ? 'Close it now? Readers can no longer answer, and the results become final.'
                 : 'Delete this draft? This cannot be undone.'}
@@ -609,32 +803,7 @@ export function InteractionEditor({ id }: { id: string | null }) {
         <div className="col-7">
           {isDraft ? (
             <>
-            <Panel title="1 · Kind">
-              <div className="ix-kinds" role="radiogroup" aria-label="Kind">
-                {(['vote', 'rating'] as const).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    role="radio"
-                    aria-checked={d.type === k}
-                    className={d.type === k ? 'ix-kind-card ix-kind-card-on' : 'ix-kind-card'}
-                    onClick={() => {
-                      set('type', k);
-                      if (k === 'vote' && d.closesAt === '') set('closesAt', aWeekOn());
-                    }}
-                  >
-                    <Icon name={TYPE_ICON[k]} className="ix-kind-icon" />
-                    <span>
-                      <span className="ix-kind-name">{TYPE_LABEL[k]}</span>
-                      <span className="ix-kind-hint">
-                        {k === 'vote' ? 'Readers pick one: 2–4 photos, or 2–6 names' : 'Readers rate the options they know, 1–5 stars'}
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </Panel>
-            <Panel title="2 · Question">
+            <Panel title="1 · Question">
               <div className="grid">
                 <div className="col-12">
                   <Fieldset legend="Readers">
@@ -679,22 +848,26 @@ export function InteractionEditor({ id }: { id: string | null }) {
                 </div>
 
                 <div className="col-12">
-                  <Field label="Section" note="Shown in this section and in the top feed. None: the top feed only.">
-                    {(f) => (
-                      <Listbox
-                        {...f}
-                        value={d.categorySlug}
-                        onChange={(v) => set('categorySlug', v)}
-                        options={[
-                          { value: NO_SECTION, label: 'No section — top feed only' },
-                          ...categories.map((c) => ({
-                            value: c.slug,
-                            label: d.language === 'ne' ? c.label.ne : c.label.en,
-                          })),
-                        ]}
+                  <Fieldset
+                    legend="Sections"
+                    note={
+                      d.categorySlugs.length === 0
+                        ? 'None picked: the top feed only. It is always in the top feed too.'
+                        : 'Shown in each section picked, and in the top feed.'
+                    }
+                  >
+                    {(g) => (
+                      <ToggleGroup
+                        {...g}
+                        aria-label="Sections"
+                        value={d.categorySlugs}
+                        onChange={(v) => set('categorySlugs', v)}
+                        options={categories
+                          .filter((c) => c.slug !== 'top')
+                          .map((c) => ({ value: c.slug, label: d.language === 'ne' ? c.label.ne : c.label.en }))}
                       />
                     )}
-                  </Field>
+                  </Fieldset>
                 </div>
 
                 <div className="col-6">
@@ -763,6 +936,18 @@ export function InteractionEditor({ id }: { id: string | null }) {
                   Readers have answered what they saw, so its {noun}s
                   {row.options.some((o) => o.image !== null) ? ' and their photos are' : ' are'} locked.
                 </p>
+                {row.sponsor !== null && (
+                  <p className="meta-line">
+                    <span>
+                      Sponsored by <strong>{row.sponsor.name}</strong>
+                    </span>
+                    {row.sponsor.url !== null && (
+                      <a href={row.sponsor.url} target="_blank" rel="noreferrer">
+                        {row.sponsor.url}
+                      </a>
+                    )}
+                  </p>
+                )}
                 {row.phase !== 'closed' && (
                   <div className="grid">
                     <div className="col-6">
@@ -817,7 +1002,7 @@ export function InteractionEditor({ id }: { id: string | null }) {
 
           {isDraft && (
             <Panel
-              title={`3 · ${d.type === 'vote' ? 'Candidates' : 'Options'}`}
+              title={`2 · ${d.type === 'vote' ? 'Candidates' : 'Options'}`}
               note={`${d.options.length} of ${range.max}${d.type === 'vote' ? (photoVote ? ' · photos on all' : ' · names only, or add photos to all') : ' · photos optional'}`}
             >
               {optionsProblem !== null && <Banner tone="error">{optionsProblem}</Banner>}
@@ -853,6 +1038,21 @@ export function InteractionEditor({ id }: { id: string | null }) {
               )}
             </Panel>
           )}
+
+          {isDraft && (
+            <Panel title="3 · Sponsor" note="Optional">
+              <SponsorEditor
+                d={d}
+                disabled={action.busy}
+                problem={problemFor}
+                onTouch={touch}
+                onChange={(patch) => {
+                  setD((prev) => ({ ...prev, ...patch }));
+                  setServerProblems([]);
+                }}
+              />
+            </Panel>
+          )}
         </div>
 
         <div className="col-5 ix-side">
@@ -868,6 +1068,13 @@ export function InteractionEditor({ id }: { id: string | null }) {
                     : row!.options
                 }
                 results={isDraft || row!.type === 'vote' ? null : row!.results}
+                sponsor={
+                  isDraft
+                    ? d.sponsored
+                      ? { name: d.sponsorName, url: d.sponsorUrl.trim() || null, logo: d.sponsorLogo }
+                      : null
+                    : row!.sponsor
+                }
               />
             </Panel>
           </div>

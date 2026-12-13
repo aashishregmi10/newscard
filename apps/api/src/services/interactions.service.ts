@@ -3,6 +3,7 @@ import {
   countInteractionResults,
   interactionCollections,
   interactionPhase,
+  interactionSections,
   type InteractionDoc,
   type InteractionResults,
 } from '@saar/db';
@@ -52,7 +53,7 @@ async function openInteractions(db: Db, now: Date): Promise<InteractionDoc[]> {
 
 /**
  * The ones a feed shows: in the reader's languages, and — in a section — the
- * ones tagged with it; in the top feed, all of them.
+ * ones tagged with it (any number of sections each); in the top feed, all.
  */
 export async function interactionsForFeed(
   db: Db,
@@ -62,7 +63,7 @@ export async function interactionsForFeed(
   const top = opts.categorySlug === 'top' || opts.categorySlug === 'all';
   return (await openInteractions(db, now))
     .filter((d) => opts.languages.includes(d.language))
-    .filter((d) => top || d.categorySlug === opts.categorySlug)
+    .filter((d) => top || interactionSections(d).includes(opts.categorySlug))
     .map(toInteractionCard);
 }
 
@@ -83,6 +84,14 @@ export function toInteractionCard(d: InteractionDoc): InteractionCardDto {
           : { credit: o.image.credit, blurHash: o.image.blurHash, urls: o.image.urls },
     })),
     closesAt: d.closesAt === null ? null : d.closesAt.toISOString(),
+    sponsor:
+      d.sponsor == null
+        ? null
+        : {
+            name: d.sponsor.name,
+            url: d.sponsor.url,
+            logo: d.sponsor.logo === null ? null : { blurHash: d.sponsor.logo.blurHash, urls: d.sponsor.logo.urls },
+          },
   };
 }
 

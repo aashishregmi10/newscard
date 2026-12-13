@@ -3,14 +3,20 @@
  * without a phone.
  */
 
-/** Room the vote card needs besides its tiles: header, question, bottom bar, footnote. */
-export function voteChromeHeight(textScale: number): number {
+/** The "Sponsored by" row under the kicker: its pill and the gap below it. */
+export const SPONSOR_ROW_HEIGHT = 38;
+
+/**
+ * Room the vote card needs besides its tiles: header, question, bottom bar,
+ * footnote — and the sponsor's row, when it has one.
+ */
+export function voteChromeHeight(textScale: number, sponsored = false): number {
   const s = Math.min(Math.max(textScale, 0.85), 1.4);
   const header = 30;
   const question = 20 * s * 1.3 * 3 + 14;
   const bottomBar = 52;
   const footnote = 34 * s;
-  return Math.round(header + question + bottomBar + footnote + 18 + 16);
+  return Math.round(header + question + bottomBar + footnote + 18 + 16 + (sponsored ? SPONSOR_ROW_HEIGHT : 0));
 }
 
 export interface TileLayout {
@@ -35,11 +41,12 @@ export function voteTileSize(
   textScale: number,
   padding = 18,
   gap = 10,
+  sponsored = false,
 ): TileLayout {
   const columns = 2;
   const rows = options <= 2 ? 1 : 2;
   const width = Math.floor((cardWidth - padding * 2 - gap) / columns);
-  const space = Math.max(0, cardHeight - voteChromeHeight(textScale) - gap * (rows - 1));
+  const space = Math.max(0, cardHeight - voteChromeHeight(textScale, sponsored) - gap * (rows - 1));
   const height = Math.max(96, Math.min(Math.floor(space / rows), Math.floor(width * 1.35)));
   return { width, height, rows, columns };
 }

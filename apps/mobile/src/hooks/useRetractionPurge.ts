@@ -16,6 +16,11 @@ import { useBookmarkActions } from '../state/BookmarksContext';
  * Runs on every foreground. The request sends the ids we hold and the server
  * returns only the ones no longer published, so the common case — nothing
  * changed — costs a few hundred bytes.
+ *
+ * Stories held in English are also sent as `enIds`. A Nepali story whose
+ * English an editor has taken back comes back in `untranslated`: still live,
+ * but its English copy goes — from the cache, and from Saved where the English
+ * is what was saved. A Nepali copy of the same story is kept.
  */
 
 /** Only recent cards are worth checking. Anything older has aged out of the
@@ -28,27 +33,39 @@ async function runPurge(saved: Card[], removeBookmark: (id: string) => void): Pr
   // bookmark, whatever its age — a bookmark outlives the cache window, and a
   // promise to keep a story is not a promise to keep one we withdrew.
   const cutoff = Date.now() - CHECK_WINDOW_HOURS * 60 * 60 * 1000;
-  const cached = await recentIds(cutoff).catch(() => [] as string[]);
-  const ids = [...new Set([...saved.map((c) => c.id), ...cached])].slice(0, 500);
+  const cached = await recentIds(cutoff).catch(() => [] as Array<{ id: string; language: string }>);
+  const ids = [...new Set([...saved.map((c) => c.id), ...cached.map((r) => r.id)])].slice(0, 500);
   if (ids.length === 0) return 0;
+  const enIds = [
+    ...new Set([
+      ...saved.filter((c) => c.translatedFrom === 'ne').map((c) => c.id),
+      ...cached.filter((r) => r.language === 'en').map((r) => r.id),
+    ]),
+  ].slice(0, 500);
 
   const res = await fetchWithTimeout(`${API_BASE}/v1/articles/validate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ids }),
+    body: JSON.stringify({ ids, enIds }),
   });
   if (!res.ok) return 0;
 
-  const body = (await res.json()) as { invalid?: string[] };
+  const body = (await res.json()) as { invalid?: string[]; untranslated?: string[] };
   const invalid = body.invalid ?? [];
-  if (invalid.length === 0) return 0;
+  /* Only ids we asked about in English: an older server sends none. */
+  const untranslated = (body.untranslated ?? []).filter((id) => enIds.includes(id));
+  if (invalid.length === 0 && untranslated.length === 0) return 0;
 
-  await purge(invalid);
+  await purge([...invalid, ...untranslated]);
   // A bookmark is a promise, but not a promise to keep something we withdrew.
   // Ch. 9.4 requires the bookmark to go too.
   for (const id of invalid) removeBookmark(id);
+  /* The English that was saved is the English taken back. */
+  for (const c of saved) {
+    if (c.translatedFrom === 'ne' && untranslated.includes(c.id)) removeBookmark(c.id);
+  }
 
-  return invalid.length;
+  return invalid.length + untranslated.length;
 }
 
 export function useRetractionPurge(): void {

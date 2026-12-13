@@ -25,6 +25,8 @@ export const INTERACTION_LIMITS = {
    */
   options: { rating: { min: 2, max: 6 }, vote: { min: 2, max: 6 } },
   photoVote: { max: 4 },
+  /** A sponsor's name, printed after "Sponsored by" on one line of the card. */
+  sponsor: { min: 2, max: 40 },
 } as const;
 
 /**
@@ -47,10 +49,12 @@ export interface InteractionShape {
   /** ISO dates, or null for "now" and "never". */
   opensAt: string | null;
   closesAt: string | null;
+  /** Who paid for it, if anyone: "Sponsored by" on the card. */
+  sponsor?: { name: string; url: string | null } | null;
 }
 
 export interface InteractionProblem {
-  /** 'title', 'options', 'options.2.name', 'options.0.image', 'closesAt'. */
+  /** 'title', 'options', 'options.2.name', 'options.0.image', 'closesAt', 'sponsor.url'. */
   field: string;
   message: string;
 }
@@ -58,6 +62,16 @@ export interface InteractionProblem {
 /** Names compare as a reader would: case, spacing and Unicode form aside. */
 function sameNameKey(name: string): string {
   return name.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+}
+
+/** A secure web address the in-app browser can open. */
+function isHttpsUrl(s: string): boolean {
+  try {
+    const u = new URL(s);
+    return u.protocol === 'https:' && u.hostname.includes('.');
+  } catch {
+    return false;
+  }
 }
 
 /** Every problem with an Interaction, in field order. Empty means it may be saved. */
@@ -136,6 +150,27 @@ export function interactionProblems(v: InteractionShape): InteractionProblem[] {
       }
     }
   });
+
+  /* Who paid, shown as "Sponsored by" on the card: a name that fits the
+     label's one line, and a link only to a secure page. */
+  if (v.sponsor != null) {
+    const name = v.sponsor.name.trim();
+    if (name.length < L.sponsor.min) {
+      out.push({
+        field: 'sponsor.name',
+        message: name.length === 0 ? 'Name the sponsor, or turn Sponsored off.' : `At least ${L.sponsor.min} characters.`,
+      });
+    } else if (name.length > L.sponsor.max) {
+      out.push({ field: 'sponsor.name', message: `At most ${L.sponsor.max} characters, so it fits on the label.` });
+    } else if (/^(sponsored\s+by\b|प्रायोज)/iu.test(name)) {
+      /* The card prints the words itself: typed again, it says them twice. */
+      out.push({ field: 'sponsor.name', message: 'Only their name: the card already says “Sponsored by”.' });
+    }
+    const url = v.sponsor.url?.trim() ?? '';
+    if (url !== '' && !isHttpsUrl(url)) {
+      out.push({ field: 'sponsor.url', message: 'A full https:// address, such as https://example.com.' });
+    }
+  }
 
   const opens = v.opensAt === null ? null : Date.parse(v.opensAt);
   const closes = v.closesAt === null ? null : Date.parse(v.closesAt);

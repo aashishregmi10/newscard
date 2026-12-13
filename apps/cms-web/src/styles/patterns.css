@@ -2256,6 +2256,94 @@
   margin-top: 0;
 }
 
+/* A Nepali story beside its English version: Nepali on the left, English on
+   the right, row by row, so the two are read across rather than down. One
+   column once the panel is too narrow for two to be readable. */
+.bilingual-editor {
+  container-type: inline-size;
+  display: grid;
+  gap: var(--s5);
+}
+
+.bilingual {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s3) var(--s5);
+  align-items: start;
+}
+
+.bilingual-col {
+  min-width: 0;
+}
+
+/* The two summary boxes as tall as each other, so the row reads level. */
+.bilingual-fill {
+  align-items: stretch;
+}
+
+.bilingual-fill > .bilingual-col,
+.bilingual-fill > .bilingual-col > .field,
+.bilingual-fill > .bilingual-col > .field > .field-shell {
+  display: flex;
+  flex-direction: column;
+}
+
+.bilingual-fill > .bilingual-col > .field,
+.bilingual-fill > .bilingual-col > .field > .field-shell,
+.bilingual-fill > .bilingual-col > .field > .field-shell > .textarea {
+  flex: 1 1 auto;
+}
+
+@container (max-width: 640px) {
+  .bilingual {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Above each column: its language, and for English where it stands. */
+.bilingual-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  min-height: 28px;
+}
+
+.bilingual-head-label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.bilingual-head .field-note {
+  margin: 0;
+}
+
+/* What the editor does next with the English, under the English summary. */
+.english-controls {
+  display: grid;
+  gap: var(--s3);
+}
+
+.english-controls .field-note {
+  margin: 0;
+}
+
+.english-controls .confirm-strip .input {
+  flex: 1 1 240px;
+}
+
+/* The English on its own, where there is no Nepali beside it. */
+.english-version {
+  display: grid;
+  gap: var(--s3);
+  margin-top: var(--s5);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+
 /* ---- Interactions --------------------------------------------------------
  * Votes and star ratings (redesigned 6 Oct 2026, after X's polls, YouTube's
  * image polls and Google Play's ratings).
@@ -2625,55 +2713,6 @@
 
 /* ---- the editor ---------------------------------------------------------- */
 
-.ix-kinds {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s3);
-}
-
-.ix-kind-card {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s3);
-  padding: var(--s4);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color var(--fast) var(--ease), background var(--fast) var(--ease);
-}
-
-.ix-kind-card:hover {
-  border-color: var(--line-strong);
-}
-
-.ix-kind-card-on {
-  border: 2px solid var(--accent);
-  padding: calc(var(--s4) - 1px);
-  background: var(--accent-soft);
-}
-
-.ix-kind-icon {
-  width: 22px;
-  height: 22px;
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
-.ix-kind-name {
-  display: block;
-  font-weight: 700;
-}
-
-.ix-kind-hint {
-  display: block;
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-}
-
 .ix-opt {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
@@ -2776,6 +2815,68 @@
   color: var(--bad);
 }
 
+/* The sponsor: a round logo (or their initial) beside the name and website. */
+.ix-sponsor {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: var(--s4);
+  margin-top: var(--s4);
+}
+
+.ix-sponsor-logo-col {
+  display: grid;
+  gap: var(--s2);
+  justify-items: center;
+  align-content: start;
+}
+
+.ix-sponsor-logo {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px dashed var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface-sunk);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.ix-sponsor-logo:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ix-sponsor-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ix-sponsor-logo svg {
+  width: 22px;
+  height: 22px;
+}
+
+.ix-sponsor-initial {
+  color: var(--accent);
+  font-size: 28px;
+  font-weight: 800;
+}
+
+.ix-sponsor-logo-note {
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+.ix-sponsor-fields {
+  display: grid;
+  gap: var(--s3);
+}
+
 .ix-opt-add {
   display: flex;
   align-items: center;
@@ -2845,6 +2946,63 @@
 .ix-phone-pill svg {
   width: 12px;
   height: 12px;
+}
+
+/* "Sponsored by", under the kicker, as the app draws it: a slim pill with the
+   sponsor's round logo (or initial), the label, and their name. */
+.ix-phone-sponsor {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 9px 0 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-sunk);
+  font-size: 11px;
+}
+
+.ix-phone-sponsor img,
+.ix-phone-sponsor-initial {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+
+.ix-phone-sponsor img {
+  object-fit: cover;
+  background: var(--surface);
+}
+
+.ix-phone-sponsor-initial {
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.ix-phone-sponsor-label {
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.ix-phone-sponsor strong {
+  overflow: hidden;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ix-phone-sponsor svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  color: var(--ink-soft);
 }
 
 .ix-phone-title {
@@ -3092,4 +3250,69 @@
 
 .site-danger:hover {
   filter: brightness(1.08);
+}
+
+/* ---- users ------------------------------------------------------------------ */
+
+/* The round initial a person is shown with: their name's first letter. */
+.user-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-right: var(--s3);
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.user-badge-lg {
+  width: 56px;
+  height: 56px;
+  margin-right: 0;
+  font-size: 22px;
+}
+
+.item-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.item-link:hover,
+.item-link:focus-visible {
+  text-decoration: underline;
+}
+
+.user-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+}
+
+.user-name {
+  display: block;
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+.user-email {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.user-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+
+.user-note svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
 }

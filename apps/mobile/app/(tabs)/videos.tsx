@@ -18,6 +18,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { VideoCard } from '../../src/components/VideoCard';
 import { failureText, fetchVideos, FeedError, type VideoCard as VideoCardType } from '../../src/api/client';
 import { useSettings } from '../../src/state/SettingsContext';
+import { shortsLanguages } from '../../src/state/readingLanguage';
 import { useNetwork } from '../../src/state/NetworkContext';
 import { textSize } from '../../src/theme/tokens';
 import { useMeasuredHeight } from '../../src/hooks/useMeasuredHeight';
@@ -44,7 +45,9 @@ import { useMeasuredHeight } from '../../src/hooks/useMeasuredHeight';
 const VIEWABILITY = { itemVisiblePercentThreshold: 80 } as const;
 
 export default function VideosScreen() {
-  const { theme, textScale, dataSaver, languages, shortsMuted, setShortsMuted } = useSettings();
+  const { theme, textScale, dataSaver, lang, shortsMuted, setShortsMuted } = useSettings();
+  /* English readers get the Nepali Shorts as well: a video is not translated. */
+  const languages = useMemo(() => shortsLanguages(lang), [lang]);
   const { unmetered } = useNetwork();
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -65,7 +68,7 @@ export default function VideosScreen() {
   const hasMore = useRef(true);
   const loadingMore = useRef(false);
 
-  const ne = languages.includes('ne');
+  const ne = lang === 'ne';
 
   const load = useCallback(async () => {
     setError(null);
@@ -77,10 +80,10 @@ export default function VideosScreen() {
       setActiveId(page.items[0]?.id ?? null);
     } catch (e) {
       const fe = e instanceof FeedError ? e : null;
-      setError(failureText(fe?.kind, languages.includes('ne') ? 'ne' : 'en'));
+      setError(failureText(fe?.kind, lang));
       setItems([]);
     }
-  }, [languages]);
+  }, [languages, lang]);
 
   useEffect(() => {
     void load();

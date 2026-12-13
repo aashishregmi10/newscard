@@ -32,13 +32,13 @@ SAAR – News in 60 words
 **Short description** (limit 80):
 
 ```
-Nepal's news in 60 words a story, in Nepali and English, every source credited.
+Nepal's news in 60 words a story, in Nepali or English, every source credited.
 ```
 
 **Full description** (limit 4000):
 
 ```
-SAAR brings Nepal's news to you one story at a time — each summarised in about 60 words, in Nepali, English, or both.
+SAAR brings Nepal's news to you one story at a time — each summarised in about 60 words, in Nepali or in English.
 
 Read what matters, quickly
 • One story per card: swipe up for the next story, sideways for the next section.
@@ -46,7 +46,7 @@ Read what matters, quickly
 • Summaries are drafted with the help of AI and checked by an editor before they are published.
 
 Built for Nepal
-• Nepali and English in one feed — you choose.
+• Read in Nepali or English — you choose. In English you also get our Nepali stories, translated with the help of AI and checked by an editor, and marked as translations.
 • Made for everyday phones and slow connections; stories you have already downloaded stay readable offline.
 • Data Saver keeps photos and videos from loading until you tap.
 
@@ -56,7 +56,7 @@ Short videos
 Save, share, take part
 • Save stories to read later, even without a connection.
 • Share a story along with its source.
-• Vote in polls and give ratings — sign in with Google only if you want to take part. We never store your name or email, and you can delete your account at any time.
+• Vote in polls and give ratings — sign in with Google only if you want to take part. Your name and email are kept with your account, nobody is shown what you chose, and you can delete your account at any time.
 
 Quiet notifications
 • Only if you turn them on: at most three a day (corrections aside), and never between 9:30 pm and 6:30 am.
@@ -80,13 +80,13 @@ SAAR – ६० शब्दमा समाचार
 **Short description:**
 
 ```
-नेपालका समाचार, हरेक ६० शब्दमा — नेपाली र अंग्रेजीमा, स्रोतसहित।
+नेपालका समाचार, हरेक ६० शब्दमा — नेपाली वा अंग्रेजीमा, स्रोतसहित।
 ```
 
 **Full description:**
 
 ```
-SAAR ले नेपालका समाचार एक–एक गरी तपाईंसम्म ल्याउँछ — हरेक समाचार करिब ६० शब्दमा, नेपाली, अंग्रेजी वा दुवैमा।
+SAAR ले नेपालका समाचार एक–एक गरी तपाईंसम्म ल्याउँछ — हरेक समाचार करिब ६० शब्दमा, नेपाली वा अंग्रेजीमा।
 
 छिटो, तर पूरा
 • एउटा कार्डमा एउटा समाचार: अर्को समाचारका लागि माथि स्वाइप, अर्को विषयका लागि छेउतिर।
@@ -94,7 +94,7 @@ SAAR ले नेपालका समाचार एक–एक गरी �
 • सारांश AI को सहयोगमा तयार हुन्छ, र प्रकाशनअघि सम्पादकले जाँच्छन्।
 
 नेपालका लागि बनाइएको
-• नेपाली र अंग्रेजी एउटै फिडमा — रोज्ने तपाईं।
+• नेपाली वा अंग्रेजी — रोज्ने तपाईं। अंग्रेजीमा पढ्दा नेपाली समाचार पनि अंग्रेजीमा आउँछन् — AI को सहयोगमा अनुवाद गरी सम्पादकले जाँचेका, र अनुवाद भनेर चिनो लगाइएका।
 • सामान्य फोन र ढिलो इन्टरनेटमा पनि चल्छ; डाउनलोड भइसकेका समाचार इन्टरनेट नभए पनि पढ्न सकिन्छ।
 • डेटा सेभरले तपाईंले नथिचेसम्म तस्बिर र भिडियो लोड हुन दिँदैन।
 
@@ -104,7 +104,7 @@ SAAR ले नेपालका समाचार एक–एक गरी �
 सुरक्षित गर्नुहोस्, सेयर गर्नुहोस्, भाग लिनुहोस्
 • पछि पढ्न समाचार सुरक्षित गर्नुहोस् — इन्टरनेट नभए पनि पढ्न सकिन्छ।
 • स्रोतसहित समाचार सेयर गर्नुहोस्।
-• मतदान र रेटिङमा भाग लिनुहोस् — चाहनुभए मात्र Google बाट साइन इन गर्नुहोस्। हामी तपाईंको नाम वा इमेल राख्दैनौं, र खाता जुनसुकै बेला मेटाउन सकिन्छ।
+• मतदान र रेटिङमा भाग लिनुहोस् — चाहनुभए मात्र Google बाट साइन इन गर्नुहोस्। तपाईंको नाम र इमेल खातासँगै राखिन्छ, तपाईंले के रोज्नुभयो कसैलाई देखाइँदैन, र खाता जुनसुकै बेला मेटाउन सकिन्छ।
 
 शान्त सूचना
 • तपाईंले खोले मात्र: दिनमा बढीमा तीनवटा (सुधारबाहेक), र राति ९:३० देखि बिहान ६:३० सम्म कहिल्यै होइन।
@@ -180,16 +180,21 @@ Google (sign-in and notifications) and MongoDB Atlas act as service providers.
 
 | Category → type | Collected | Required? | Purposes |
 |---|---|---|---|
+| Personal info → **Name** (the Google account's name; only when signed in) | Yes | Optional | Account management |
+| Personal info → **Email address** (the Google account's, if Google verified it; only when signed in) | Yes | Optional | Account management |
 | Personal info → **User IDs** (a keyed one-way code of the Google account; only when signed in) | Yes | Optional | App functionality (one vote per account), Account management |
 | Device or other IDs (random install ID; push token) | Yes | Required | App functionality (notifications), Analytics, Advertising or marketing (ad limits and reports) |
 | App activity → **App interactions** (stories read and for how long; ad views and taps) | Yes | Required | Analytics, Advertising or marketing |
 | App activity → **Other actions** (votes and ratings) | Yes | Optional | App functionality |
 | App info and performance → **Crash logs**, **Diagnostics** | Yes | Required | App functionality, Analytics |
 
-Not collected: name, email, phone, address, location, contacts, photos, files, messages, calendar,
-financial or health data, or the advertising ID. The Google name and email arrive in the sign-in token,
-which is checked and discarded; Play's form counts that as "processed ephemerally", which needs no
-disclosure.
+Not collected: phone, address, location, contacts, photos, files, messages, calendar, financial or
+health data, or the advertising ID.
+
+Name and email were "not collected" until 12 Oct 2026, when the newsroom chose to keep them for the
+editorial site's Users screen. They are kept for signed-in readers only, refreshed at each sign-in,
+deleted with the account, not shared, and never shown next to what a reader chose. If the Data safety
+form was already submitted with the old answers, update it before the next release.
 
 These rest on the inventory in `apps/cms-web/src/components/LegalPages.tsx` (the Privacy Policy). Change
 both together.

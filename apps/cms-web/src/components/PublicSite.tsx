@@ -123,14 +123,15 @@ function Home() {
         </picture>
         <h1>The day&rsquo;s news, in sixty words a story.</h1>
         <p className="site-lead">
-          Nepali and English in one feed, every card credited to the publisher who reported it,
+          In Nepali or in English, every card credited to the publisher who reported it,
           built for an entry-level Android phone on a metered connection.
         </p>
       </section>
 
       <section className="site-grid">
-        <Feature title="Both languages, one feed" icon="globe">
-          A reader chooses Nepali, English or both, and the feed is theirs from the first card.
+        <Feature title="Nepali or English" icon="globe">
+          A reader chooses the language they read in. English readers get our Nepali stories too,
+          translated and checked by an editor before they appear, and marked as translations.
           Devanagari is measured and set properly rather than squeezed into a layout designed for
           Latin script.
         </Feature>
@@ -220,13 +221,16 @@ function About() {
         <li>
           No advertising identifier, no location, and no profile. Measurement is an install-scoped
           random id, how long a card was on screen, and whether the publisher&rsquo;s article was
-          opened. Signing in, only to vote or rate, keeps a one-way code — never a name or email.
+          opened. Signing in, only to vote or rate, keeps your Google name and email with your account, and
+          never shows anyone what you chose.
           The <a href={routeToHash(Routes.privacy())}>Privacy Policy</a> lists everything.
         </li>
         <li>
           No summary is published unread. An AI model (Google&rsquo;s Gemini) drafts each one from the
           publisher&rsquo;s article; an editor checks it against the original, and the publish step
-          refuses a summary that is mostly the publisher&rsquo;s own sentences.
+          refuses a summary that is mostly the publisher&rsquo;s own sentences. The English version of a
+          Nepali story is translated from our own summary, never the publisher&rsquo;s text, and English
+          readers see it only once an editor has checked it.
         </li>
       </ul>
 

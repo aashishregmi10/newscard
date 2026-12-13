@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "reader-api",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:api"],
+      "port": 3000
+    },
+    {
+      "name": "cms-api",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:cms"],
+      "port": 3001
+    },
+    {
+      "name": "editorial",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:cms-web"],
+      "port": 5173
+    }
+  ]
+}

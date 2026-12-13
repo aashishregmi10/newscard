@@ -21,21 +21,20 @@ import { useMeasuredHeight } from '../../src/hooks/useMeasuredHeight';
  */
 export default function ArticleScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
-  const { theme, textScale, dataSaver, languages } = useSettings();
+  const { theme, textScale, dataSaver, lang } = useSettings();
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
 
   const [card, setCard] = useState<Card | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'gone' | 'error'>('loading');
 
-  const lang = languages.includes('ne') ? 'ne' : 'en';
   // The space under the bar, measured — the bar's height depends on text size.
   const [cardHeight, onBodyLayout] = useMeasuredHeight(height - insets.top - insets.bottom - 46);
 
   useEffect(() => {
     if (!slug) return;
     let alive = true;
-    fetchArticle(slug)
+    fetchArticle(slug, lang)
       .then((c) => {
         if (!alive) return;
         setCard(c);
@@ -50,7 +49,7 @@ export default function ArticleScreen() {
     return () => {
       alive = false;
     };
-  }, [slug]);
+  }, [slug, lang]);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 

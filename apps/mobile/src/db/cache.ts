@@ -79,6 +79,7 @@ export async function putCards(cards: Card[], categorySlug: string): Promise<voi
          VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            payload = excluded.payload,
+           language = excluded.language,
            cached_at = excluded.cached_at`,
         c.id,
         c.slug,
@@ -123,16 +124,19 @@ export async function getCards(
     .filter((c): c is Card => c !== null);
 }
 
-/** Ids of cached stories published since a moment, in every section — what
- *  the withdrawn-story check asks the server about. */
-export async function recentIds(sinceMs: number, limit = 400): Promise<string[]> {
+/** Cached stories published since a moment, in every section — what the
+ *  withdrawn-story check asks the server about. The language is the one the
+ *  phone holds: a Nepali story read in English is held as 'en'. */
+export async function recentIds(
+  sinceMs: number,
+  limit = 400,
+): Promise<Array<{ id: string; language: string }>> {
   const db = await open();
-  const rows = await db.getAllAsync<{ id: string }>(
-    `SELECT id FROM articles WHERE published_at >= ? ORDER BY published_at DESC LIMIT ?`,
+  return db.getAllAsync<{ id: string; language: string }>(
+    `SELECT id, language FROM articles WHERE published_at >= ? ORDER BY published_at DESC LIMIT ?`,
     sinceMs,
     limit,
   );
-  return rows.map((r) => r.id);
 }
 
 /**

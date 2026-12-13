@@ -3,6 +3,7 @@ import { collections, getDb } from '@saar/db';
 import { AppError } from '@saar/shared';
 import { canTransition, type ArticleStatus } from '@saar/schemas';
 import { writeAudit } from '../audit/writeAudit.js';
+import { requestTranslationDraft } from './translationDraft.service.js';
 
 /**
  * Non-publishing state changes.  Spec Ch. 3.3.1.
@@ -93,5 +94,25 @@ export async function transitionArticle(input: TransitionInput): Promise<Article
     ip: input.ip,
   });
 
+  /*
+   * Approving a Nepali story starts its English version: the AI drafts it from
+   * the text just approved, and an editor checks it before English readers see
+   * it. Only when there is no English yet: a story sent back and approved again
+   * keeps the English an editor already has. A failure here never undoes the
+   * approval; the editor can draft the English by hand.
+   */
+  if (input.to === 'approved' && article.language === 'ne' && needsEnglishDraft(article as { translation?: unknown })) {
+    await requestTranslationDraft(article._id).catch(() => undefined);
+  }
+
   return input.to;
+}
+
+function needsEnglishDraft(article: { translation?: unknown }): boolean {
+  const t = article.translation as
+    | { headline?: string; summary?: string; draft?: { status?: string } | null }
+    | null
+    | undefined;
+  if (t === null || t === undefined) return true;
+  return (t.headline ?? '') === '' && (t.summary ?? '') === '' && t.draft?.status !== 'pending';
 }

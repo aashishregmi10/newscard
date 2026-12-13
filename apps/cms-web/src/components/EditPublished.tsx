@@ -5,6 +5,7 @@ import { useResource } from '../hooks/useResource';
 import { crumbs } from '../lib/crumbs';
 import { dateTime, relativeTime } from '../lib/format';
 import { bandState, measure } from '../lib/measure';
+import { englishBlockers } from '../lib/translation';
 import { Routes } from '../nav';
 import { navigate } from '../useRoute';
 import {
@@ -21,6 +22,7 @@ import {
 import { ImagePicker } from './ImagePicker';
 import { SummaryDraftBox } from './SummaryDraftBox';
 import { AdsOnStory } from './AdsOnStory';
+import { EnglishVersion } from './EnglishVersion';
 
 /**
  * Correcting a story that is already live.
@@ -98,6 +100,9 @@ export function EditPublished({ id }: { id: string }) {
   const [summary, setSummary] = useState('');
   const [image, setImage] = useState<ArticleImageData | null>(null);
   const [reason, setReason] = useState('');
+  /** The English version, when English readers see it: corrected with the Nepali. */
+  const [enHeadline, setEnHeadline] = useState('');
+  const [enSummary, setEnSummary] = useState('');
   /** A picture chosen but not yet uploaded, which Save would otherwise leave off. */
   const [imagePending, setImagePending] = useState(false);
   const [confirmingWithdraw, setConfirmingWithdraw] = useState(false);
@@ -115,21 +120,29 @@ export function EditPublished({ id }: { id: string }) {
   const seededFrom = useRef<string | null>(null);
   useEffect(() => {
     if (data === null) return;
-    const stamp = `${data.article.id}:${data.article.lastEditedAt ?? ''}`;
+    const t = data.article.translation ?? null;
+    const stamp = `${data.article.id}:${data.article.lastEditedAt ?? ''}:${t?.status ?? ''}:${t?.approvedAt ?? ''}`;
     if (seededFrom.current === stamp) return;
     seededFrom.current = stamp;
     setHeadline(data.article.headline);
     setSummary(data.article.summary);
     setImage(data.article.image);
+    setEnHeadline(t?.headline ?? '');
+    setEnSummary(t?.summary ?? '');
   }, [data]);
 
   const article = data?.article ?? null;
+  const translation = article?.translation ?? null;
+  /* English readers see this story in English now: its English is corrected
+     here, with the Nepali, under the same reason. */
+  const englishLive = article?.status === 'published' && translation?.status === 'approved';
+  const enDirty =
+    englishLive && translation !== null && (enHeadline !== translation.headline || enSummary !== translation.summary);
+  const nepaliChanged = article !== null && (headline !== article.headline || summary !== article.summary);
 
   const dirty =
     article !== null &&
-    (headline !== article.headline ||
-      summary !== article.summary ||
-      JSON.stringify(image) !== JSON.stringify(article.image));
+    (nepaliChanged || enDirty || JSON.stringify(image) !== JSON.stringify(article.image));
 
   /* The tab-close guard the composer has, for the same reason: a correction
      half-typed into a closed tab is simply gone. */
@@ -212,9 +225,16 @@ export function EditPublished({ id }: { id: string }) {
   const state = bandState(count, band);
   const headlineShort = headline.trim().length < HEADLINE_MIN;
   const reasonReady = reason.trim().length >= REASON_MIN;
+  const enProblem = enDirty ? (englishBlockers(enHeadline, enSummary, limits)[0] ?? null) : null;
 
   const canSave =
-    dirty && reasonReady && state === 'ok' && !headlineShort && !imagePending && !action.busy;
+    dirty &&
+    reasonReady &&
+    state === 'ok' &&
+    !headlineShort &&
+    enProblem === null &&
+    !imagePending &&
+    !action.busy;
 
   /* Why Save is unavailable, in words — the same rule the composer follows
      rather than a tooltip on a disabled button. */
@@ -226,24 +246,35 @@ export function EditPublished({ id }: { id: string }) {
       ? `The headline needs at least ${HEADLINE_MIN} characters.`
       : state !== 'ok'
         ? `The summary must be ${band.min}–${band.max} ${limits.limitType}.`
-        : !reasonReady
-          ? `Give a reason of at least ${REASON_MIN} characters.`
-          : null;
+        : enProblem !== null
+          ? enProblem
+          : !reasonReady
+            ? `Give a reason of at least ${REASON_MIN} characters.`
+            : null;
 
   const save = async () => {
     if (!canSave) return;
+    let english: string | undefined;
     const ok = await action.run(
-      () =>
-        api.editPublished(article.id, {
+      async () => {
+        const r = await api.editPublished(article.id, {
           headline: headline.trim(),
           summary,
           /* Sent only when it changed. Absent means "leave the picture alone",
              which is not the same as null, which removes it. */
           ...(JSON.stringify(image) !== JSON.stringify(article.image) ? { image } : {}),
+          ...(enDirty ? { translation: { headline: enHeadline.trim(), summary: enSummary } } : {}),
           reason: reason.trim(),
-        }),
+        });
+        english = r.english;
+      },
       'Saved. Readers get the corrected story the next time their feed refreshes.',
     );
+    if (ok && english === 'withdrawn') {
+      action.setError(
+        'Saved. The English version was taken back from English readers, because the Nepali changed. Check it below and press English checked to show it again.',
+      );
+    }
     if (ok) {
       setReason('');
       reload();
@@ -259,6 +290,138 @@ export function EditPublished({ id }: { id: string }) {
       navigate(Routes.published({ tab: 'retracted' }));
     }
   };
+
+  /* The Nepali fields, as values: a Nepali story lays them out beside its
+     English version, an English story stacks them as before. */
+  const headlineField = (
+    <Field
+      label="Headline"
+      counter={
+        <Counter state={headline.length > limits.headlineMaxChars ? 'over' : 'ok'}>
+          {headline.length} / {limits.headlineMaxChars}
+        </Counter>
+      }
+      note={
+        headlineShort && headline.length > 0
+          ? `A headline needs at least ${HEADLINE_MIN} characters.`
+          : undefined
+      }
+      noteTone="warn"
+    >
+      {(f) => (
+        <input
+          {...f}
+          className="input"
+          lang={language}
+          value={headline}
+          maxLength={limits.headlineMaxChars}
+          disabled={action.busy}
+          onChange={(e) => setHeadline(e.target.value)}
+        />
+      )}
+    </Field>
+  );
+
+  const summaryField = (
+    <Field
+      label="Summary"
+      counter={
+        <Counter state={state}>
+          {count} / {band.min}–{band.max} {limits.limitType}
+        </Counter>
+      }
+      note={
+        state === 'under'
+          ? `${band.min - count} more to go.`
+          : state === 'over'
+            ? `${count - band.max} over the limit.`
+            : undefined
+      }
+      noteTone={state === 'over' ? 'bad' : 'warn'}
+    >
+      {(f) => (
+        <textarea
+          {...f}
+          className="textarea textarea-prose"
+          lang={language}
+          value={summary}
+          rows={7}
+          disabled={action.busy}
+          onChange={(e) => setSummary(e.target.value)}
+        />
+      )}
+    </Field>
+  );
+
+  const summaryDraftBox = (
+    <>
+      {/* Suggests only: a live story's summary changes when Save is pressed
+          with a reason, never because a draft arrived. */}
+      <SummaryDraftBox
+        articleId={data.article.id}
+        initial={data.article.summaryDraft}
+        summary={summary}
+        canRegenerate={data.hasOriginal}
+        fillWhenEmpty={false}
+        sourceName={data.article.sourceName}
+        disabled={action.busy}
+        onUse={setSummary}
+      />
+    </>
+  );
+
+  /* English that English readers see is corrected here, beside the Nepali,
+     under the same reason; the rest of the time it autosaves. */
+  const liveEnglishFields =
+    englishLive && translation !== null
+      ? {
+          headline: (
+            <Field
+              label="English headline"
+              counter={
+                <Counter state={enHeadline.length > limits.headlineMaxChars ? 'over' : 'ok'}>
+                  {enHeadline.length} / {limits.headlineMaxChars}
+                </Counter>
+              }
+            >
+              {(f) => (
+                <input
+                  {...f}
+                  className="input"
+                  lang="en"
+                  value={enHeadline}
+                  maxLength={limits.headlineMaxChars}
+                  disabled={action.busy}
+                  onChange={(e) => setEnHeadline(e.target.value)}
+                />
+              )}
+            </Field>
+          ),
+          summary: (
+            <Field
+              label="English summary"
+              counter={
+                <Counter state={bandState(measure(enSummary, limits, 'en'), limits.limits.en)}>
+                  {measure(enSummary, limits, 'en')} / {limits.limits.en.min}–{limits.limits.en.max}{' '}
+                  {limits.limitType}
+                </Counter>
+              }
+            >
+              {(f) => (
+                <textarea
+                  {...f}
+                  className="textarea textarea-prose"
+                  lang="en"
+                  value={enSummary}
+                  rows={7}
+                  disabled={action.busy}
+                  onChange={(e) => setEnSummary(e.target.value)}
+                />
+              )}
+            </Field>
+          ),
+        }
+      : undefined;
 
   return (
     <div className="page">
@@ -288,74 +451,36 @@ export function EditPublished({ id }: { id: string }) {
             time.
           </Banner>
 
-          <Field
-            label="Headline"
-            counter={
-              <Counter state={headline.length > limits.headlineMaxChars ? 'over' : 'ok'}>
-                {headline.length} / {limits.headlineMaxChars}
-              </Counter>
-            }
-            note={
-              headlineShort && headline.length > 0
-                ? `A headline needs at least ${HEADLINE_MIN} characters.`
-                : undefined
-            }
-            noteTone="warn"
-          >
-            {(f) => (
-              <input
-                {...f}
-                className="input"
-                lang={language}
-                value={headline}
-                maxLength={limits.headlineMaxChars}
-                disabled={action.busy}
-                onChange={(e) => setHeadline(e.target.value)}
-              />
-            )}
-          </Field>
+          {language === 'ne' ? (
+            <EnglishVersion
+              key={`${article.id}:${article.lastEditedAt ?? ''}:${translation?.status ?? ''}`}
+              articleId={article.id}
+              storyStatus={article.status}
+              limits={limits}
+              initial={translation}
+              nepali={{ headline: article.headline, summary: article.summary }}
+              /* The live Nepali is complete and saved by definition. */
+              nepaliReady
+              left={{ headline: headlineField, summary: summaryField, below: summaryDraftBox }}
+              liveFields={liveEnglishFields}
+              onStatusChange={reload}
+              disabled={action.busy}
+            />
+          ) : (
+            <>
+              {headlineField}
+              {summaryField}
+              {summaryDraftBox}
+            </>
+          )}
 
-          <Field
-            label="Summary"
-            counter={
-              <Counter state={state}>
-                {count} / {band.min}–{band.max} {limits.limitType}
-              </Counter>
-            }
-            note={
-              state === 'under'
-                ? `${band.min - count} more to go.`
-                : state === 'over'
-                  ? `${count - band.max} over the limit.`
-                  : undefined
-            }
-            noteTone={state === 'over' ? 'bad' : 'warn'}
-          >
-            {(f) => (
-              <textarea
-                {...f}
-                className="textarea textarea-prose"
-                lang={language}
-                value={summary}
-                rows={7}
-                disabled={action.busy}
-                onChange={(e) => setSummary(e.target.value)}
-              />
-            )}
-          </Field>
-
-          {/* Suggests only: a live story's summary changes when Save is pressed
-              with a reason, never because a draft arrived. */}
-          <SummaryDraftBox
-            articleId={data.article.id}
-            initial={data.article.summaryDraft}
-            summary={summary}
-            canRegenerate={data.hasOriginal}
-            fillWhenEmpty={false}
-            sourceName={data.article.sourceName}
-            disabled={action.busy}
-            onUse={setSummary}
-          />
+          {englishLive && nepaliChanged && !enDirty && (
+            <Banner tone="warn" live={false}>
+              <strong>The Nepali is changing, the English is not.</strong> Saving takes the English
+              back from English readers until it is checked again. Correct the English beside it to
+              keep it showing.
+            </Banner>
+          )}
 
           {/* Held on this screen until Save, unlike the composer, which attaches
               an upload the moment it finishes. A picture swapped on a live
@@ -455,6 +580,7 @@ export function EditPublished({ id }: { id: string }) {
               </Button>
             </div>
           )}
+
         </Panel>
 
         <div className="panel sticky-aside">
@@ -468,6 +594,17 @@ export function EditPublished({ id }: { id: string }) {
                 {article.summary}
               </p>
             </figure>
+            {englishLive && translation !== null && (
+              <figure className="edit-live">
+                <p className="field-note">In English</p>
+                <p className="edit-live-headline" lang="en">
+                  {translation.headline}
+                </p>
+                <p className="edit-live-summary" lang="en">
+                  {translation.summary}
+                </p>
+              </figure>
+            )}
 
             <AdsOnStory key={article.id} id={article.id} suppressed={article.adsSuppressed} />
 

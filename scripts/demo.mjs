@@ -76,9 +76,12 @@ if (!existsSync(join(ROOT, '.env'))) {
   ok('.env present');
 }
 
+/* Empty is not a fault. The sample photos belonged to the sample stories, and
+   both were cleared on 8 Oct 2026: photos now arrive as editors publish
+   stories with publisher photos, and the servers make the folders then. */
 const mediaDir = join(ROOT, 'media', 'i');
 if (!existsSync(mediaDir) || readdirSync(mediaDir).length === 0) {
-  bad('no images in media/', 'run: npm run media:fetch');
+  warn('no photos in media/ yet', 'normal for a clean database: they arrive as stories with photos are published');
 } else {
   const images = readdirSync(mediaDir).length;
   const videos = existsSync(join(ROOT, 'media', 'v'))

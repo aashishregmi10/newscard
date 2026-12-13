@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   AnswerError,
   deleteReaderAccount,
@@ -14,6 +15,7 @@ import {
   signInAvailable,
   type StoredSession,
 } from '../lib/googleSignIn';
+import { withAnswered } from '../lib/answeredInteractions';
 
 /**
  * The signed-in reader, if any — for voting and rating, and nothing else.
@@ -24,7 +26,14 @@ import {
  * InteractionCard). The session survives restarts in the phone's keystore
  * until it expires or they sign out in Settings — where they can also delete
  * the account and everything it holds (Google Play's rule).
+ *
+ * It also remembers which Interactions this reader has answered, here or on
+ * another phone (each card learns it from the server), so the feed stops
+ * bringing them round again (withoutAnswered). Kept on the phone, and
+ * forgotten with the session: whoever signs in next starts with none.
  */
+
+const ANSWERED_KEY = 'saar.answeredInteractions.v1';
 
 /** ok: gone. signIn: the session had already ended, so the server cannot tell
  *  whose account to delete — sign in again, then delete. */
@@ -46,6 +55,9 @@ interface ReaderState {
   deleteAccount: () => Promise<DeleteOutcome>;
   /** The server said the session has ended (401): forget it, so the next tap asks again. */
   forget: () => void;
+  /** Interactions this reader has voted on or rated. */
+  answered: ReadonlySet<string>;
+  markAnswered: (id: string) => void;
 }
 
 const ReaderContext = createContext<ReaderState | null>(null);
@@ -54,6 +66,32 @@ export function ReaderProvider({ children }: { children: ReactNode }) {
   const [available] = useState(signInAvailable);
   const [ready, setReady] = useState(!available);
   const [session, setSession] = useState<StoredSession | null>(null);
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
+
+  useEffect(() => {
+    let alive = true;
+    AsyncStorage.getItem(ANSWERED_KEY)
+      .then((raw) => {
+        const ids: unknown = raw === null ? [] : JSON.parse(raw);
+        if (!alive || !Array.isArray(ids)) return;
+        const loaded = ids.filter((x): x is string => typeof x === 'string');
+        /* Merged, not replaced: a card may have reported one while this loaded. */
+        setAnswered((now) => (loaded.length === 0 ? now : new Set([...loaded, ...now])));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const markAnswered = useCallback((id: string) => {
+    setAnswered((now) => {
+      if (now.has(id)) return now;
+      const next = withAnswered(now, id);
+      void AsyncStorage.setItem(ANSWERED_KEY, JSON.stringify([...next])).catch(() => undefined);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     if (!available) return;
@@ -97,6 +135,8 @@ export function ReaderProvider({ children }: { children: ReactNode }) {
   const forget = useCallback(() => {
     setSession(null);
     void saveSession(null);
+    setAnswered(new Set());
+    void AsyncStorage.removeItem(ANSWERED_KEY).catch(() => undefined);
   }, []);
 
   const signOut = useCallback(async () => {
@@ -124,8 +164,8 @@ export function ReaderProvider({ children }: { children: ReactNode }) {
   }, [session, forget]);
 
   const value = useMemo(
-    () => ({ available, ready, session, signIn, signOut, deleteAccount, forget }),
-    [available, ready, session, signIn, signOut, deleteAccount, forget],
+    () => ({ available, ready, session, signIn, signOut, deleteAccount, forget, answered, markAnswered }),
+    [available, ready, session, signIn, signOut, deleteAccount, forget, answered, markAnswered],
   );
   return <ReaderContext.Provider value={value}>{children}</ReaderContext.Provider>;
 }

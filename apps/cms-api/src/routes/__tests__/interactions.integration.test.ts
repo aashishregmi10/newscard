@@ -146,6 +146,104 @@ describe('making an Interaction', () => {
   it('refuses a section that does not exist', async () => {
     const r = await send('post', '/api/cms/interactions').send(rating({ categorySlug: 'no-such-section' }));
     expect(r.status).toBe(422);
+    const many = await send('post', '/api/cms/interactions').send(
+      rating({ categorySlugs: ['sample-sports', 'no-such-section'] }),
+    );
+    expect(many.status).toBe(422);
+    expect(many.body.error.details.problems[0].field).toBe('categorySlugs');
+  });
+});
+
+describe('sections', () => {
+  beforeEach(async () => {
+    await getDb().collection('categories').deleteMany({ slug: /^sample-/ });
+    await getDb()
+      .collection('categories')
+      .insertMany(
+        ['sample-sports', 'sample-world'].map((slug) => ({
+          slug,
+          label: { ne: 'नमुना', en: 'Sample' },
+          order: 99,
+          isActive: true,
+        })),
+      );
+  });
+
+  it('keeps any number of sections, each once, and none means the top feed only', async () => {
+    const r = await send('post', '/api/cms/interactions').send(
+      rating({ categorySlugs: ['sample-sports', 'sample-world', 'sample-sports'] }),
+    );
+    expect(r.status).toBe(201);
+    expect(r.body.interaction.categorySlugs).toEqual(['sample-sports', 'sample-world']);
+
+    const none = await send('post', '/api/cms/interactions').send(rating({ categorySlugs: [] }));
+    expect(none.body.interaction.categorySlugs).toEqual([]);
+  });
+
+  it('still takes the one section an editor page from before sends', async () => {
+    const r = await send('post', '/api/cms/interactions').send(rating({ categorySlug: 'sample-world' }));
+    expect(r.status).toBe(201);
+    expect(r.body.interaction.categorySlugs).toEqual(['sample-world']);
+  });
+});
+
+describe('Voting and Rating apart', () => {
+  it('lists, and counts, one kind at a time', async () => {
+    await send('post', '/api/cms/interactions').send(vote());
+    await send('post', '/api/cms/interactions').send(rating());
+    await send('post', '/api/cms/interactions').send(rating({ title: 'Sample: best tea in town' }));
+
+    const votes = await send('get', '/api/cms/interactions?type=vote&tab=drafts');
+    expect(votes.body.items.map((i: { type: string }) => i.type)).toEqual(['vote']);
+    expect(votes.body.counts).toEqual({ live: 0, drafts: 1, closed: 0 });
+
+    const ratings = await send('get', '/api/cms/interactions?type=rating&tab=drafts');
+    expect(ratings.body.items).toHaveLength(2);
+    expect(ratings.body.counts.drafts).toBe(2);
+
+    expect((await send('get', '/api/cms/interactions?type=poll')).status).toBe(400);
+  });
+});
+
+describe('a sponsor', () => {
+  const logo = { blurHash: null, width: 256, height: 256, urls: { sm: '/media/i/s/96.png', md: null, lg: null } };
+
+  it('is saved tidy with the draft, and an empty link is no link', async () => {
+    const r = await send('post', '/api/cms/interactions').send(
+      vote({ sponsor: { name: '  नमुना   प्रायोजक ', url: ' ', logo } }),
+    );
+    expect(r.status).toBe(201);
+    expect(r.body.interaction.sponsor).toEqual({ name: 'नमुना प्रायोजक', url: null, logo });
+
+    const plain = await send('post', '/api/cms/interactions').send(vote());
+    expect(plain.body.interaction.sponsor).toBeNull();
+  });
+
+  it('is refused without a name, or with a link that is not https', async () => {
+    const nameless = await send('post', '/api/cms/interactions').send(vote({ sponsor: { name: '', url: null, logo: null } }));
+    expect(nameless.status).toBe(422);
+    expect(nameless.body.error.details.problems[0].field).toBe('sponsor.name');
+
+    const insecure = await send('post', '/api/cms/interactions').send(
+      vote({ sponsor: { name: 'Sample Sponsor', url: 'http://example.com', logo: null } }),
+    );
+    expect(insecure.status).toBe(422);
+    expect(insecure.body.error.details.problems[0].field).toBe('sponsor.url');
+  });
+
+  it('is locked with the candidates once live', async () => {
+    const made = await send('post', '/api/cms/interactions').send(
+      vote({ sponsor: { name: 'Sample Sponsor', url: 'https://example.com', logo: null } }),
+    );
+    const id = made.body.interaction.id as string;
+    expect((await send('post', `/api/cms/interactions/${id}/publish`)).status).toBe(200);
+
+    const swap = await send('patch', `/api/cms/interactions/${id}`).send(
+      vote({ sponsor: { name: 'Another Sample', url: null, logo: null } }),
+    );
+    expect(swap.status).toBe(409);
+    const after = await send('get', `/api/cms/interactions/${id}`);
+    expect(after.body.interaction.sponsor.name).toBe('Sample Sponsor');
   });
 });
 

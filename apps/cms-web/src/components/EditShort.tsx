@@ -10,6 +10,7 @@ import {
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useResource } from '../hooks/useResource';
 import { crumbs } from '../lib/crumbs';
+import { flash } from '../lib/flash';
 import { dateTime, fileSize, relativeTime } from '../lib/format';
 import { LICENCES } from '../lib/licences';
 import { mediaUrl } from '../lib/media';
@@ -273,7 +274,11 @@ export function EditShort({ id }: { id: string }) {
   const publish = async () => {
     if (dirty) return;
     const ok = await action.run(() => api.publishShort(short.id), 'Published.');
-    if (ok) reload();
+    /* Done with this one: back to Incoming, where the next short waits, saying so. */
+    if (ok) {
+      flash(`Published: ${short.title.trim() || 'the short'}`);
+      navigate(Routes.shorts({ tab: 'incoming' }));
+    }
   };
 
   const withdraw = async () => {

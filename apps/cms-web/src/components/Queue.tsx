@@ -5,6 +5,7 @@ import { crumbs } from '../lib/crumbs';
 import { relativeTime } from '../lib/format';
 import { clampPage, pageCountOf, pageSlice } from '../lib/pagination';
 import { articleStatus } from '../lib/status';
+import { FlashBanner } from './FlashBanner';
 import { Routes, type PerPage } from '../nav';
 import { navigate } from '../useRoute';
 import {
@@ -19,6 +20,7 @@ import {
   SearchInput,
   Skeleton,
 } from '../ui';
+import { EnglishTag } from './EnglishTag';
 
 /**
  * The queue.
@@ -321,6 +323,7 @@ export function Queue({ page, perPage, search, onCount }: QueueProps) {
   return (
     <div className="page">
       <Head total={all?.length ?? 0} limits={data?.limits ?? null} />
+      <FlashBanner />
 
       <div className="toolbar">
         <SearchInput
@@ -458,6 +461,7 @@ export function Queue({ page, perPage, search, onCount }: QueueProps) {
                       <Flag icon="globe" label="Detected language differs from the publisher's" />
                     )}
                     <LangTag language={item.language} />
+                    <EnglishTag state={item.english} />
                   </span>
                 </li>
               );

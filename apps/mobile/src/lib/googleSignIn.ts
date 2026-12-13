@@ -18,8 +18,9 @@ import type * as SecureStoreModule from 'expo-secure-store';
  *
  * ── What leaves the phone ───────────────────────────────────────────────────
  *
- * Google's ID token, once, to our server, which keeps only an HMAC of the
- * account number. The reader's name and email stay on the phone, for the
+ * Google's ID token, once, to our server, which keeps an HMAC of the account
+ * number and, since 12 Oct 2026, the account's name and verified email (for
+ * the editorial site's Users). The name is kept on the phone too, for the
  * Settings row that says who is signed in.
  */
 

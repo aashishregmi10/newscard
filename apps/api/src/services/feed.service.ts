@@ -18,6 +18,12 @@ export interface FeedParams {
   cursor?: string | undefined;
   limit: number;
   cursorSecret: string;
+  /**
+   * The app can show a story translated into the reader's language. Asked for
+   * by the app rather than assumed, so an older build that cannot label a
+   * translation is never sent one.
+   */
+  translated?: boolean | undefined;
 }
 
 export interface FeedResult {
@@ -61,12 +67,52 @@ export function __resetInlineSourceCache(): void {
   noInlineSources = null;
 }
 
+/**
+ * The one language the reader reads in, when they asked for translations; null
+ * for a reader of several, who gets every story as written.
+ */
+export function readingLanguage(languages: Language[], translated: boolean): Language | null {
+  return translated && languages.length === 1 ? (languages[0] ?? null) : null;
+}
+
+/**
+ * Which stories a reader gets, as one filter per query.
+ *
+ * An English reader gets English stories AND Nepali stories with approved
+ * English. Two queries rather than one `$or`: the cursor below is already an
+ * `$or`, and MongoDB serves each of these from its own index, already sorted,
+ * where a combined one may sort in memory. The two never overlap — their
+ * languages differ — and are merged in sort order.
+ */
+export function feedBranches(languages: Language[], translated: boolean): Filter<ArticleDoc>[] {
+  if (readingLanguage(languages, translated) === 'en') {
+    return [{ language: 'en' }, { language: 'ne', 'translation.status': 'approved' }];
+  }
+  return [{ language: { $in: languages } }];
+}
+
+/**
+ * Lists each already newest-first, merged into the first `n` overall.
+ *
+ * Correct for paging because every story in the overall first n is within the
+ * first n of its own list, and each list was fetched to n.
+ */
+export function mergeNewestFirst(lists: ArticleDoc[][], n: number): ArticleDoc[] {
+  const key = (d: ArticleDoc) => (d.publishedAt ?? d.createdAt).getTime();
+  return lists
+    .flat()
+    .sort((a, b) => key(b) - key(a) || b._id.toHexString().localeCompare(a._id.toHexString()))
+    .slice(0, n);
+}
+
 export async function getFeed(params: FeedParams): Promise<FeedResult> {
   const c = collections(getDb());
+  const translated = params.translated === true;
+  const reading = readingLanguage(params.languages, translated);
 
+  /* Everything but the language, which feedBranches adds per query. */
   const filter: Filter<ArticleDoc> = {
     status: 'published',
-    language: { $in: params.languages },
   };
 
   if (!isVirtualCategory(params.categorySlug)) {
@@ -93,11 +139,16 @@ export async function getFeed(params: FeedParams): Promise<FeedResult> {
 
   // Fetch limit + 1. The extra document tells us whether a next page exists
   // without a second count query, and is never returned to the client.
-  const docs = await c.articles
-    .find(filter)
-    .sort({ publishedAt: -1, _id: -1 })
-    .limit(params.limit + 1)
-    .toArray();
+  const lists = await Promise.all(
+    feedBranches(params.languages, translated).map((branch) =>
+      c.articles
+        .find({ ...filter, ...branch })
+        .sort({ publishedAt: -1, _id: -1 })
+        .limit(params.limit + 1)
+        .toArray(),
+    ),
+  );
+  const docs = lists.length === 1 ? lists[0]! : mergeNewestFirst(lists, params.limit + 1);
 
   const hasMore = docs.length > params.limit;
   const window = hasMore ? docs.slice(0, params.limit) : docs;
@@ -128,7 +179,7 @@ export async function getFeed(params: FeedParams): Promise<FeedResult> {
   );
 
   return {
-    items: display.map((d) => toArticleCard(d.doc)),
+    items: display.map((d) => toArticleCard(d.doc, reading)),
     nextCursor,
     hasMore: nextCursor !== null,
     inlineBlocked,
