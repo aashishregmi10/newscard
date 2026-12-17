@@ -18,7 +18,7 @@ COPY apps/api ./apps/api
 COPY apps/cms-api ./apps/cms-api
 COPY apps/worker ./apps/worker
 RUN npm ci
-RUN npx tsc -b
+RUN npx tsc -b --force
 COPY apps/cms-web ./apps/cms-web
 # The site talks to the editorial API on its own origin (Caddy routes /api).
 ENV VITE_CMS_API=/api
