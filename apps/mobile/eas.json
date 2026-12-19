@@ -17,8 +17,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://saar.example.invalid",
-        "EXPO_PUBLIC_SITE_URL": "https://saar.example.invalid"
+        "EXPO_PUBLIC_API_URL": "https://newsaar.com",
+        "EXPO_PUBLIC_SITE_URL": "https://newsaar.com"
       }
     },
     "production": {
@@ -27,8 +27,8 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://saar.example.invalid",
-        "EXPO_PUBLIC_SITE_URL": "https://saar.example.invalid"
+        "EXPO_PUBLIC_API_URL": "https://newsaar.com",
+        "EXPO_PUBLIC_SITE_URL": "https://newsaar.com"
       }
     }
   },
