@@ -20,7 +20,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:up": "docker compose -f infra/docker-compose.dev.yml up -d",
+    "db:up": "docker compose -f infra/docker-compose.dev.yml up -d mongo",
     "db:down": "docker compose -f infra/docker-compose.dev.yml down",
     "db:init": "tsx scripts/init-db.ts",
     "db:seed": "tsx scripts/gen-images.ts && tsx scripts/seed.ts",

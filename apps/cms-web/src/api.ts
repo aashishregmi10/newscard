@@ -6,7 +6,9 @@
  * can show `e.message` without unwrapping the envelope each time.
  */
 
-const BASE = import.meta.env.VITE_CMS_API ?? 'http://localhost:3001/api';
+// Same origin in development too: Vite proxies /api to the editorial API on 3001
+// (vite.config.ts), as Caddy does in production.
+const BASE = import.meta.env.VITE_CMS_API ?? '/api';
 
 export class ApiError extends Error {
   constructor(
