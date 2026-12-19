@@ -45,7 +45,9 @@ export function Privacy() {
       <ul className="site-list">
         <li>You can read SAAR without an account. Signing in is only for voting and rating.</li>
         <li>
-          We do not collect your name, email, phone number, contacts, location, photos or the advertising ID.
+          Without an account we do not collect your name or email. If you sign in with Google, we keep your
+          name and email with your account (see below). We never collect your phone number, contacts,
+          location, photos or the advertising ID.
         </li>
         <li>We do not sell data, and we do not share it with advertisers or publishers.</li>
         <li>Everything the app sends us travels encrypted (HTTPS).</li>
