@@ -31,6 +31,7 @@ const COPY = {
     ],
     google: 'Google बाट साइन इन गर्नुहोस्',
     apple: 'Apple बाट साइन इन गर्नुहोस्',
+    cancelled: 'साइन इन रद्द गरियो। फेरि प्रयास गर्नुहोस् वा "अहिले होइन" थिच्नुहोस्।',
     later: 'अहिले होइन',
     signedIn: (name: string | null) => (name ? `${name} को रूपमा साइन इन भयो` : 'साइन इन भयो'),
     go: 'पढ्न जानुहोस्',
@@ -48,6 +49,7 @@ const COPY = {
     ],
     google: 'Sign in with Google',
     apple: 'Sign in with Apple',
+    cancelled: 'Sign-in was cancelled. Try again or tap "Not now".',
     later: 'Not now',
     signedIn: (name: string | null) => (name ? `Signed in as ${name}` : 'Signed in'),
     go: 'Start reading',
@@ -82,10 +84,24 @@ export function SignInScreen({
     setProblem(null);
     const r = await reader.signIn();
     setBusy(false);
-    if (r.ok) onDone();
-    else if (r.reason !== 'cancelled') {
-      setProblem(r.reason === 'unavailable' ? t.update : r.reason === 'not_set_up' ? t.notReady : t.failed);
+    console.info('[SignInScreen] google sign-in result:', r.ok ? 'ok' : r.reason);
+    if (r.ok) {
+      onDone();
+      return;
     }
+    /* Every non-ok outcome gets a message now — silent returns-to-welcome
+       were the wrong UX: a cancel that was actually a library glitch had no
+       way to tell the reader what happened. Cancels get a soft note, the rest
+       get the specific message. */
+    setProblem(
+      r.reason === 'cancelled'
+        ? t.cancelled
+        : r.reason === 'unavailable'
+          ? t.update
+          : r.reason === 'not_set_up'
+            ? t.notReady
+            : t.failed,
+    );
   };
 
   const goApple = async () => {
@@ -93,10 +109,20 @@ export function SignInScreen({
     setProblem(null);
     const r = await reader.signInWithApple();
     setBusy(false);
-    if (r.ok) onDone();
-    else if (r.reason !== 'cancelled') {
-      setProblem(r.reason === 'unavailable' ? t.update : r.reason === 'not_set_up' ? t.notReady : t.failed);
+    console.info('[SignInScreen] apple sign-in result:', r.ok ? 'ok' : r.reason);
+    if (r.ok) {
+      onDone();
+      return;
     }
+    setProblem(
+      r.reason === 'cancelled'
+        ? t.cancelled
+        : r.reason === 'unavailable'
+          ? t.update
+          : r.reason === 'not_set_up'
+            ? t.notReady
+            : t.failed,
+    );
   };
 
   return (

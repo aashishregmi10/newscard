@@ -23,6 +23,7 @@ const COPY = {
     body: 'एउटा खाताबाट एक पटक मात्र मत दिन मिल्छ। तपाईंको नाम र इमेल खातासँगै राखिन्छ, तर तपाईंले के रोज्नुभयो कसैलाई देखाइँदैन। सेटिङबाट खाता जुनसुकै बेला मेटाउन सकिन्छ।',
     google: 'Google बाट साइन इन',
     apple: 'Apple बाट साइन इन',
+    cancelled: 'साइन इन रद्द गरियो। फेरि प्रयास गर्नुहोस्।',
     later: 'अहिले होइन',
     failed: 'साइन इन हुन सकेन। फेरि प्रयास गर्नुहोस्।',
     notReady: 'मतदान अहिले तयार छैन। केही समयपछि प्रयास गर्नुहोस्।',
@@ -33,6 +34,7 @@ const COPY = {
     body: 'One vote per account. We keep your name and email with your account, and never show anyone what you chose. Delete it any time in Settings.',
     google: 'Sign in with Google',
     apple: 'Sign in with Apple',
+    cancelled: 'Sign-in was cancelled. Please try again.',
     later: 'Not now',
     failed: 'Could not sign in. Please try again.',
     notReady: 'Voting is not ready yet. Please try again later.',
@@ -65,12 +67,21 @@ export function SignInSheet({
     setProblem(null);
     const r = await reader.signIn();
     setBusy(false);
+    console.info('[SignInSheet] google sign-in result:', r.ok ? 'ok' : r.reason);
     if (r.ok) {
       onClose();
       onSignedIn(r.token);
-    } else if (r.reason !== 'cancelled') {
-      setProblem(r.reason === 'unavailable' ? t.update : r.reason === 'not_set_up' ? t.notReady : t.failed);
+      return;
     }
+    setProblem(
+      r.reason === 'cancelled'
+        ? t.cancelled
+        : r.reason === 'unavailable'
+          ? t.update
+          : r.reason === 'not_set_up'
+            ? t.notReady
+            : t.failed,
+    );
   };
 
   const goApple = async () => {
@@ -78,12 +89,21 @@ export function SignInSheet({
     setProblem(null);
     const r = await reader.signInWithApple();
     setBusy(false);
+    console.info('[SignInSheet] apple sign-in result:', r.ok ? 'ok' : r.reason);
     if (r.ok) {
       onClose();
       onSignedIn(r.token);
-    } else if (r.reason !== 'cancelled') {
-      setProblem(r.reason === 'unavailable' ? t.update : r.reason === 'not_set_up' ? t.notReady : t.failed);
+      return;
     }
+    setProblem(
+      r.reason === 'cancelled'
+        ? t.cancelled
+        : r.reason === 'unavailable'
+          ? t.update
+          : r.reason === 'not_set_up'
+            ? t.notReady
+            : t.failed,
+    );
   };
 
   return (

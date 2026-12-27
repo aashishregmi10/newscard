@@ -86,11 +86,19 @@ export async function googleSignIn(webClientId: string): Promise<GoogleSignInRes
     return { ok: false, reason: 'failed', detail: r.type };
   } catch (e) {
     if (m.isErrorWithCode(e)) {
-      if (e.code === m.statusCodes.SIGN_IN_CANCELLED) return { ok: false, reason: 'cancelled', detail: e.code };
+      if (e.code === m.statusCodes.SIGN_IN_CANCELLED) {
+        console.info('[googleSignIn] cancelled by user:', e.code);
+        return { ok: false, reason: 'cancelled', detail: e.code };
+      }
       /* Wrong or missing SHA-1, package name or client ID in Google Cloud. */
-      if (e.code === m.statusCodes.DEVELOPER_ERROR) return { ok: false, reason: 'not_set_up', detail: e.message };
+      if (e.code === m.statusCodes.DEVELOPER_ERROR) {
+        console.info('[googleSignIn] DEVELOPER_ERROR — SHA-1, package name or client ID mismatch:', e.message);
+        return { ok: false, reason: 'not_set_up', detail: e.message };
+      }
+      console.info('[googleSignIn] native error:', e.code, e.message);
       return { ok: false, reason: 'failed', detail: `${e.code}: ${e.message}` };
     }
+    console.info('[googleSignIn] non-coded error:', e instanceof Error ? e.message : String(e));
     return { ok: false, reason: 'failed', detail: e instanceof Error ? e.message : String(e) };
   }
 }

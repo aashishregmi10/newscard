@@ -133,7 +133,11 @@ export function ReaderProvider({ children }: { children: ReactNode }) {
       await saveSession(stored);
       setSession(stored);
       return { ok: true, token: s.token };
-    } catch {
+    } catch (e) {
+      /* Server rejected the Google ID token, or the network dropped: an
+         earlier silent catch here is what let the UI bounce back to welcome
+         without any clue — log it so adb logcat has the reason. */
+      console.info('[ReaderContext] startReaderSession failed:', e instanceof Error ? e.message : String(e));
       return { ok: false, reason: 'failed' };
     }
   }, [available]);
@@ -159,7 +163,8 @@ export function ReaderProvider({ children }: { children: ReactNode }) {
       await saveSession(stored);
       setSession(stored);
       return { ok: true, token: s.token };
-    } catch {
+    } catch (e) {
+      console.info('[ReaderContext] startReaderSessionWithApple failed:', e instanceof Error ? e.message : String(e));
       return { ok: false, reason: 'failed' };
     }
   }, [appleAvailable]);
