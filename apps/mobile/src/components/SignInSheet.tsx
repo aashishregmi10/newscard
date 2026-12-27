@@ -5,6 +5,7 @@ import { useReader } from '../state/ReaderContext';
 import { useSettings } from '../state/SettingsContext';
 import { textSize, type Theme } from '../theme/tokens';
 import { GoogleButton } from './GoogleButton';
+import { AppleButton } from './AppleButton';
 
 /**
  * "Sign in with Google to vote" — the only place the app asks anyone to sign in.
@@ -18,18 +19,20 @@ import { GoogleButton } from './GoogleButton';
 
 const COPY = {
   ne: {
-    title: 'मत दिन Google बाट साइन इन गर्नुहोस्',
-    body: 'एउटा खाताबाट एक पटक मात्र मत दिन मिल्छ। तपाईंको Google नाम र इमेल खातासँगै राखिन्छ, तर तपाईंले के रोज्नुभयो कसैलाई देखाइँदैन। सेटिङबाट खाता जुनसुकै बेला मेटाउन सकिन्छ।',
+    title: 'मत दिन साइन इन गर्नुहोस्',
+    body: 'एउटा खाताबाट एक पटक मात्र मत दिन मिल्छ। तपाईंको नाम र इमेल खातासँगै राखिन्छ, तर तपाईंले के रोज्नुभयो कसैलाई देखाइँदैन। सेटिङबाट खाता जुनसुकै बेला मेटाउन सकिन्छ।',
     google: 'Google बाट साइन इन',
+    apple: 'Apple बाट साइन इन',
     later: 'अहिले होइन',
     failed: 'साइन इन हुन सकेन। फेरि प्रयास गर्नुहोस्।',
     notReady: 'मतदान अहिले तयार छैन। केही समयपछि प्रयास गर्नुहोस्।',
     update: 'मत दिन एपको नयाँ संस्करण चाहिन्छ।',
   },
   en: {
-    title: 'Sign in with Google to vote',
-    body: 'One vote per account. We keep your Google name and email with your account, and never show anyone what you chose. Delete it any time in Settings.',
+    title: 'Sign in to vote',
+    body: 'One vote per account. We keep your name and email with your account, and never show anyone what you chose. Delete it any time in Settings.',
     google: 'Sign in with Google',
+    apple: 'Sign in with Apple',
     later: 'Not now',
     failed: 'Could not sign in. Please try again.',
     notReady: 'Voting is not ready yet. Please try again later.',
@@ -70,6 +73,19 @@ export function SignInSheet({
     }
   };
 
+  const goApple = async () => {
+    setBusy(true);
+    setProblem(null);
+    const r = await reader.signInWithApple();
+    setBusy(false);
+    if (r.ok) {
+      onClose();
+      onSignedIn(r.token);
+    } else if (r.reason !== 'cancelled') {
+      setProblem(r.reason === 'unavailable' ? t.update : r.reason === 'not_set_up' ? t.notReady : t.failed);
+    }
+  };
+
   return (
     <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={busy ? undefined : onClose} accessibilityLabel={t.later} />
@@ -83,6 +99,9 @@ export function SignInSheet({
         {problem !== null && <Text style={[styles.problem, { color: theme.adMark }]}>{problem}</Text>}
 
         <GoogleButton label={t.google} busy={busy} onDark={isDark} onPress={() => void go()} />
+        {reader.appleAvailable && (
+          <AppleButton label={t.apple} busy={busy} onDark={isDark} onPress={() => void goApple()} />
+        )}
         <Pressable style={styles.later} disabled={busy} onPress={onClose} accessibilityRole="button">
           <Text style={[styles.laterText, { color: theme.textSecondary }]}>{t.later}</Text>
         </Pressable>

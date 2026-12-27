@@ -126,7 +126,7 @@ export function Leads({ tab, page }: { tab: LeadTab; page: number }) {
       /* Straight into the composer. The next thing anyone does with a promoted
          lead is write the summary, and returning them to the list would make
          finding the draft they just made the first task. */
-      navigate(Routes.article(articleId));
+      navigate(Routes.article(articleId, 'source', 'incoming'));
     });
     if (ok) close();
   };
@@ -352,7 +352,7 @@ export function Leads({ tab, page }: { tab: LeadTab; page: number }) {
                           <Button
                             size="sm"
                             icon="fileText"
-                            onClick={() => navigate(Routes.article(lead.promotedArticleId!))}
+                            onClick={() => navigate(Routes.article(lead.promotedArticleId!, 'source', 'incoming'))}
                           >
                             Open the draft
                           </Button>

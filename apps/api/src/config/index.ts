@@ -23,6 +23,13 @@ const EnvSchema = z.object({
    */
   GOOGLE_WEB_CLIENT_ID: z.string().default(''),
   /**
+   * The Apple Service ID (audience) a reader's "Sign in with Apple" token must
+   * be issued for — the app's iOS bundle identifier for native sign-in, e.g.
+   * `com.saar.news`. Unset: Apple sign-in is refused with a message saying so,
+   * and everything else (Google sign-in included) works.
+   */
+  APPLE_SERVICE_ID: z.string().default(''),
+  /**
    * The key that turns a Google account number into a reader id. Its own
    * secret, not CURSOR_SECRET: rotating this would make every reader new, and
    * every vote castable again. Unset in development: CURSOR_SECRET stands in.

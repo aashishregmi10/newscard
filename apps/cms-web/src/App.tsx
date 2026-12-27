@@ -179,7 +179,7 @@ function Screen({
          rather than reusing it. Without the key, the previous story's text
          would sit in the fields until the new one arrived. The TAB is not part
          of the key — switching tabs must not discard unsaved edits. */
-      return <Composer key={route.id} id={route.id} tab={route.tab} />;
+      return <Composer key={route.id} id={route.id} tab={route.tab} from={route.from} />;
     case 'shorts':
       return <Shorts tab={route.tab} page={route.page} />;
     case 'shortNew':

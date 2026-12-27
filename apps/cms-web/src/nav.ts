@@ -189,7 +189,7 @@ export type Route =
   | { name: 'deleteAccount' }
   | { name: 'queue'; page: number; perPage: PerPage; q: string }
   | { name: 'new' }
-  | { name: 'article'; id: string; tab: ArticleTab }
+  | { name: 'article'; id: string; tab: ArticleTab; from?: 'incoming' }
   | { name: 'shorts'; tab: ShortsTab; page: number }
   | { name: 'shortEdit'; id: string }
   | { name: 'ads'; tab: AdTab; page: number }
@@ -245,7 +245,7 @@ export const Routes = {
     q: params.q ?? '',
   }),
   new: (): Route => ({ name: 'new' }),
-  article: (id: string, tab: ArticleTab = 'source'): Route => ({ name: 'article', id, tab }),
+  article: (id: string, tab: ArticleTab = 'source', from?: 'incoming'): Route => ({ name: 'article', id, tab, ...(from && { from }) }),
   shorts: (params: { tab?: ShortsTab; page?: number } = {}): Route => ({
     name: 'shorts',
     tab: params.tab ?? 'library',
@@ -472,7 +472,10 @@ export function parseRoute(hash: string): Route {
      */
     if (rest !== '' && !rest.includes('/')) {
       const id = decodeSegment(rest);
-      if (id !== '') return Routes.article(id, readTab(query));
+      if (id !== '') {
+        const from = query.get('from') === 'incoming' ? 'incoming' : undefined;
+        return Routes.article(id, readTab(query), from);
+      }
     }
   }
 
@@ -513,6 +516,7 @@ export function routeToHash(route: Route): string {
     case 'article':
       return withQuery(`#/queue/${encodeURIComponent(route.id)}`, {
         tab: route.tab === 'source' ? null : route.tab,
+        from: route.from ?? null,
       });
     case 'shorts':
       return withQuery('#/shorts', {

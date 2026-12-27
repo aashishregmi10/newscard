@@ -122,7 +122,7 @@ function ComposerSkeleton() {
   );
 }
 
-export function Composer({ id, tab }: { id: string; tab: ArticleTab }) {
+export function Composer({ id, tab, from }: { id: string; tab: ArticleTab; from?: 'incoming' }) {
   const { data, error: loadError, loading, reload } = useResource<ComposerData>(
     async (signal) => {
       const r = await api.article(id, signal);
@@ -355,8 +355,8 @@ export function Composer({ id, tab }: { id: string; tab: ArticleTab }) {
       <div className="page">
         <Banner tone="error">{loadError}</Banner>
         <div className="actions actions-plain">
-          <Button icon="arrowLeft" onClick={() => navigate(Routes.queue())}>
-            Back to the queue
+          <Button icon="arrowLeft" onClick={() => navigate(from === 'incoming' ? Routes.leads() : Routes.queue())}>
+            {from === 'incoming' ? 'Back to incoming' : 'Back to the queue'}
           </Button>
           <Button icon="refresh" onClick={reload}>
             Try again
@@ -561,7 +561,7 @@ export function Composer({ id, tab }: { id: string; tab: ArticleTab }) {
     void act(() => api.publish(id), 'Published.').then((ok) => {
       if (!ok) return;
       flash(`Published: ${headline.trim() || 'the story'}`);
-      navigate(Routes.queue());
+      navigate(from === 'incoming' ? Routes.leads() : Routes.queue());
     });
 
   return (
@@ -569,7 +569,12 @@ export function Composer({ id, tab }: { id: string; tab: ArticleTab }) {
       <h1 className="sr-only">{shownHeadline}</h1>
       <div className="detail-bar">
         <Breadcrumbs
-          items={crumbs({ label: 'Queue', route: Routes.queue() }, { label: shownHeadline })}
+          items={crumbs(
+            from === 'incoming'
+              ? { label: 'Incoming', route: Routes.leads() }
+              : { label: 'Queue', route: Routes.queue() },
+            { label: shownHeadline },
+          )}
         />
         <div className="detail-bar-actions">
           <SaveHint state={save} />

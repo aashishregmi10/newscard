@@ -6,6 +6,7 @@ import {
   endReaderSession,
   fetchReaderConfig,
   startReaderSession,
+  startReaderSessionWithApple,
 } from '../api/client';
 import {
   googleSignIn,
@@ -15,6 +16,7 @@ import {
   signInAvailable,
   type StoredSession,
 } from '../lib/googleSignIn';
+import { appleSignIn, appleSignInAvailable } from '../lib/appleSignIn';
 import { withAnswered } from '../lib/answeredInteractions';
 
 /**
@@ -49,7 +51,10 @@ interface ReaderState {
   /** Restored from the keystore yet? Until then, a card waits rather than guessing. */
   ready: boolean;
   session: StoredSession | null;
+  /** True on iOS builds where Sign in with Apple is linked in. */
+  appleAvailable: boolean;
   signIn: () => Promise<SignInOutcome>;
+  signInWithApple: () => Promise<SignInOutcome>;
   signOut: () => Promise<void>;
   /** Delete the account on the server — votes, ratings, every session — then sign out here. */
   deleteAccount: () => Promise<DeleteOutcome>;
@@ -64,6 +69,7 @@ const ReaderContext = createContext<ReaderState | null>(null);
 
 export function ReaderProvider({ children }: { children: ReactNode }) {
   const [available] = useState(signInAvailable);
+  const [appleAvailable] = useState(appleSignInAvailable);
   const [ready, setReady] = useState(!available);
   const [session, setSession] = useState<StoredSession | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
@@ -132,6 +138,32 @@ export function ReaderProvider({ children }: { children: ReactNode }) {
     }
   }, [available]);
 
+  const signInWithAppleFn = useCallback(async (): Promise<SignInOutcome> => {
+    if (!appleAvailable) return { ok: false, reason: 'unavailable' };
+    let serviceId: string | null;
+    try {
+      serviceId = (await fetchReaderConfig()).appleServiceId;
+    } catch {
+      return { ok: false, reason: 'failed' };
+    }
+    if (serviceId === null) return { ok: false, reason: 'not_set_up' };
+
+    const apple = await appleSignIn(serviceId);
+    if (!apple.ok) {
+      if (apple.reason !== 'cancelled') console.info('[ReaderContext] Apple sign-in:', apple.reason, apple.detail);
+      return { ok: false, reason: apple.reason };
+    }
+    try {
+      const s = await startReaderSessionWithApple(apple.idToken, apple.name, apple.email);
+      const stored = { token: s.token, expiresAt: s.expiresAt, name: apple.name };
+      await saveSession(stored);
+      setSession(stored);
+      return { ok: true, token: s.token };
+    } catch {
+      return { ok: false, reason: 'failed' };
+    }
+  }, [appleAvailable]);
+
   const forget = useCallback(() => {
     setSession(null);
     void saveSession(null);
@@ -164,8 +196,20 @@ export function ReaderProvider({ children }: { children: ReactNode }) {
   }, [session, forget]);
 
   const value = useMemo(
-    () => ({ available, ready, session, signIn, signOut, deleteAccount, forget, answered, markAnswered }),
-    [available, ready, session, signIn, signOut, deleteAccount, forget, answered, markAnswered],
+    () => ({
+      available,
+      appleAvailable,
+      ready,
+      session,
+      signIn,
+      signInWithApple: signInWithAppleFn,
+      signOut,
+      deleteAccount,
+      forget,
+      answered,
+      markAnswered,
+    }),
+    [available, appleAvailable, ready, session, signIn, signInWithAppleFn, signOut, deleteAccount, forget, answered, markAnswered],
   );
   return <ReaderContext.Provider value={value}>{children}</ReaderContext.Provider>;
 }

@@ -10,8 +10,10 @@ import { interactionAnswerLimit, readerSessionLimit } from '../middleware/rateLi
 import { forgetInteractionCaches, resultsOf, toResultsDto } from '../services/interactions.service.js';
 import {
   deleteReader,
+  deleteReaderByApple,
   deleteReaderByGoogle,
   requireReader,
+  signInWithApple,
   signInWithGoogle,
   signOut,
 } from '../services/readers.service.js';
@@ -19,11 +21,13 @@ import {
 /**
  * Reader sign-in, and answering Interactions.
  *
- *   GET    /v1/readers/config             the Google client ID the app signs in with
+ *   GET    /v1/readers/config             the Google and Apple client/service IDs the app signs in with
  *   POST   /v1/readers/session            Google ID token in, our session out
+ *   POST   /v1/readers/session/apple      Apple identity token in, our session out (App Store 4.8)
  *   DELETE /v1/readers/session            sign out
  *   DELETE /v1/readers/me                 delete this reader: account, sessions, votes, ratings
  *   POST   /v1/readers/delete             the same, from the web, with a Google ID token
+ *   POST   /v1/readers/delete/apple       the same, with an Apple identity token
  *   GET    /v1/interactions/:id/me        this reader's answers, and the results they may see
  *   GET    /v1/interactions/:id/results   what anyone may see
  *   POST   /v1/interactions/:id/vote      one vote, final
@@ -43,6 +47,13 @@ import {
 export const interactionRoutes = Router();
 
 const SessionBody = z.object({ idToken: z.string().min(20).max(4096) });
+const AppleSessionBody = z.object({
+  idToken: z.string().min(20).max(4096),
+  /* Apple hands these to the app ONLY on the first sign-in; the backend
+     keeps them then, and leaves what is stored alone on later sign-ins. */
+  name: z.string().trim().max(200).nullable().optional(),
+  email: z.string().trim().max(320).nullable().optional(),
+});
 const VoteBody = z.object({ optionId: z.string().min(1).max(40) });
 const RatingsBody = z.object({
   ratings: z
@@ -107,12 +118,13 @@ const isDuplicate = (e: unknown) =>
  * Not a secret: Google prints it in every sign-in page that uses it.
  */
 interactionRoutes.get('/readers/config', (_req, res) => {
-  const first = loadEnv()
-    .GOOGLE_WEB_CLIENT_ID.split(',')
+  const env = loadEnv();
+  const first = env.GOOGLE_WEB_CLIENT_ID.split(',')
     .map((s) => s.trim())
     .find(Boolean);
+  const appleServiceId = env.APPLE_SERVICE_ID.trim() || null;
   res.setHeader('Cache-Control', 'public, max-age=300');
-  res.json({ googleWebClientId: first ?? null });
+  res.json({ googleWebClientId: first ?? null, appleServiceId });
 });
 
 interactionRoutes.post(
@@ -122,6 +134,21 @@ interactionRoutes.post(
     const parsed = SessionBody.safeParse(req.body);
     if (!parsed.success) throw new AppError('BAD_REQUEST', 'A Google ID token is required.');
     const { token, expiresAt } = await signInWithGoogle(parsed.data.idToken);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ token, expiresAt: expiresAt.toISOString() });
+  }),
+);
+
+interactionRoutes.post(
+  '/readers/session/apple',
+  readerSessionLimit,
+  asyncRoute(async (req, res) => {
+    const parsed = AppleSessionBody.safeParse(req.body);
+    if (!parsed.success) throw new AppError('BAD_REQUEST', 'An Apple identity token is required.');
+    const { token, expiresAt } = await signInWithApple(parsed.data.idToken, {
+      name: parsed.data.name ?? null,
+      email: parsed.data.email ?? null,
+    });
     res.setHeader('Cache-Control', 'no-store');
     res.status(201).json({ token, expiresAt: expiresAt.toISOString() });
   }),
@@ -155,6 +182,19 @@ interactionRoutes.post(
     const parsed = SessionBody.safeParse(req.body);
     if (!parsed.success) throw new AppError('BAD_REQUEST', 'A Google ID token is required.');
     const gone = await deleteReaderByGoogle(parsed.data.idToken);
+    if (gone.deleted) forgetInteractionCaches();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(gone);
+  }),
+);
+
+interactionRoutes.post(
+  '/readers/delete/apple',
+  readerSessionLimit,
+  asyncRoute(async (req, res) => {
+    const parsed = SessionBody.safeParse(req.body);
+    if (!parsed.success) throw new AppError('BAD_REQUEST', 'An Apple identity token is required.');
+    const gone = await deleteReaderByApple(parsed.data.idToken);
     if (gone.deleted) forgetInteractionCaches();
     res.setHeader('Cache-Control', 'no-store');
     res.json(gone);

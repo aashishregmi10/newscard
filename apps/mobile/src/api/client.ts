@@ -505,14 +505,27 @@ async function readerCall<T>(path: string, init: RequestInit & { token?: string 
   return body as T;
 }
 
-/** The Google Web client ID sign-in must use, from the server's settings — one place to change it. */
-export function fetchReaderConfig(): Promise<{ googleWebClientId: string | null }> {
+/** The Google Web client ID and Apple Service ID sign-in must use, from the server's settings — one place to change them. */
+export function fetchReaderConfig(): Promise<{ googleWebClientId: string | null; appleServiceId: string | null }> {
   return readerCall('/v1/readers/config');
 }
 
 /** Swap a Google ID token for our own session. */
 export function startReaderSession(idToken: string): Promise<ReaderSessionDto> {
   return readerCall('/v1/readers/session', { method: 'POST', body: JSON.stringify({ idToken }) });
+}
+
+/** Swap an Apple identity token for our own session. `name` and `email` are
+ *  only sent on the FIRST sign-in; `null` on later ones. */
+export function startReaderSessionWithApple(
+  idToken: string,
+  name: string | null,
+  email: string | null,
+): Promise<ReaderSessionDto> {
+  return readerCall('/v1/readers/session/apple', {
+    method: 'POST',
+    body: JSON.stringify({ idToken, name, email }),
+  });
 }
 
 export function endReaderSession(token: string): Promise<void> {

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReader } from '../state/ReaderContext';
 import { FONT_DEVANAGARI, textSize, type Theme } from '../theme/tokens';
 import { GoogleButton } from './GoogleButton';
+import { AppleButton } from './AppleButton';
 import { SaarLogo } from './SaarMark';
 
 /**
@@ -29,6 +30,7 @@ const COPY = {
       { icon: 'newspaper-variant-outline', text: 'समाचार पढ्न साइन इन चाहिँदैन' },
     ],
     google: 'Google बाट साइन इन गर्नुहोस्',
+    apple: 'Apple बाट साइन इन गर्नुहोस्',
     later: 'अहिले होइन',
     signedIn: (name: string | null) => (name ? `${name} को रूपमा साइन इन भयो` : 'साइन इन भयो'),
     go: 'पढ्न जानुहोस्',
@@ -45,6 +47,7 @@ const COPY = {
       { icon: 'newspaper-variant-outline', text: 'Reading needs no sign-in' },
     ],
     google: 'Sign in with Google',
+    apple: 'Sign in with Apple',
     later: 'Not now',
     signedIn: (name: string | null) => (name ? `Signed in as ${name}` : 'Signed in'),
     go: 'Start reading',
@@ -78,6 +81,17 @@ export function SignInScreen({
     setBusy(true);
     setProblem(null);
     const r = await reader.signIn();
+    setBusy(false);
+    if (r.ok) onDone();
+    else if (r.reason !== 'cancelled') {
+      setProblem(r.reason === 'unavailable' ? t.update : r.reason === 'not_set_up' ? t.notReady : t.failed);
+    }
+  };
+
+  const goApple = async () => {
+    setBusy(true);
+    setProblem(null);
+    const r = await reader.signInWithApple();
     setBusy(false);
     if (r.ok) onDone();
     else if (r.reason !== 'cancelled') {
@@ -130,6 +144,9 @@ export function SignInScreen({
         ) : (
           <>
             <GoogleButton label={t.google} busy={busy} onDark={isDark} onPress={() => void go()} />
+            {reader.appleAvailable && (
+              <AppleButton label={t.apple} busy={busy} onDark={isDark} onPress={() => void goApple()} />
+            )}
             <Pressable style={styles.later} disabled={busy} onPress={onDone} accessibilityRole="button">
               <Text style={[styles.laterText, { color: theme.textSecondary, fontFamily: font }]}>{t.later}</Text>
             </Pressable>
