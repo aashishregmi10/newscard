@@ -115,7 +115,20 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const db = await connect({ uri });
-  await applyValidators(db);
+  /* Validators are a schema change: only the Mongo admin role may run collMod,
+     and the prod app role is deliberately scoped not to. applyValidators is
+     already run by the first server boot, so skip it here — all this script
+     needs is inserts, which the app role does hold. */
+  try {
+    await applyValidators(db);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (/not authorized|collMod|Unauthorized/i.test(msg)) {
+      console.log('(validators left alone: not authorized — fine on production, the server already set them up on boot)');
+    } else {
+      throw e;
+    }
+  }
   const c = collections(db);
   const now = new Date();
 
